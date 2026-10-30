@@ -1,8 +1,8 @@
 // Plays motion-capture clips on any rig built on the Nexus joints (src/rig.js). Ported from Nexus js/mocap.js.
 // The clips are in the DW_ANIMS format (see data/README.md): per clip d = seconds, n = frames - 1, loop, hit, and
 // t = per-bone Euler XYZ per frame, plus hipsY / hipsZ for the pelvis. Each frame is turned into a quaternion once;
-// sample() slerps between frames. Needs three.js (a peer dependency).
-import * as THREE from 'three';
+// sample() slerps between frames. Needs three.js: the global THREE from vendor/three.min.js, or a bundler alias.
+const THREE = globalThis.THREE;   // three.js is loaded as a global (vendor/three.min.js) in the viewer
 
 const BONES = ['hips', 'spine', 'head', 'shoulderL', 'shoulderR', 'elbowL', 'elbowR', 'handL', 'handR', 'hipL', 'hipR', 'kneeL', 'kneeR'];
 const BONE_TO_JOINT = { spine: 'torso', head: 'head', shoulderL: 'shL', shoulderR: 'shR', elbowL: 'elL', elbowR: 'elR', handL: 'wrL', handR: 'wrR', hipL: 'hipL', hipR: 'hipR', kneeL: 'kneeL', kneeR: 'kneeR' };

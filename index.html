@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Model Check</title>
+<style>
+  :root {
+    --bg: #0a0f1c; --panel: #111a2c; --line: #1f3040; --text: #e6edf7; --muted: #8a9bb5;
+    --accent: #3ff0ff; --on: #0b4a52; --gap: 16px;
+  }
+  @media (prefers-color-scheme: light) {
+    :root:not([data-theme="dark"]) { --bg: #eef2f8; --panel: #ffffff; --line: #c9d4e3; --text: #14202f; --muted: #5a6b84; --accent: #0a7f8c; --on: #bfeff5; }
+  }
+  :root[data-theme="dark"] { --bg: #0a0f1c; --panel: #111a2c; --line: #1f3040; --text: #e6edf7; --muted: #8a9bb5; --accent: #3ff0ff; --on: #0b4a52; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, sans-serif; }
+  header { padding: 12px var(--gap); border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+  header h1 { font-size: 18px; margin: 0 auto 0 0; }
+  .modes button { margin-left: 4px; }
+  main { display: grid; grid-template-columns: minmax(260px, 340px) 1fr; min-height: calc(100vh - 56px); }
+  aside { padding: var(--gap); border-right: 1px solid var(--line); overflow-y: auto; max-height: calc(100vh - 56px); background: var(--panel); }
+  #stageWrap { position: relative; min-height: 420px; }
+  #stage { position: absolute; inset: 0; }
+  #stage canvas { display: block; touch-action: none; cursor: grab; }
+  #info { position: absolute; left: var(--gap); bottom: var(--gap); color: var(--muted); pointer-events: none; font-variant-numeric: tabular-nums; }
+  button { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; cursor: pointer; }
+  button.on { background: var(--on); border-color: var(--accent); }
+  input[type="text"], select { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; width: 100%; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 18px 0 8px; }
+  h3 { font-size: 13px; margin: 10px 0 4px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+  .note { color: var(--muted); font-size: 12px; margin: 6px 0 0; }
+  .slider { display: grid; grid-template-columns: 70px 1fr 48px; gap: 6px; align-items: center; margin: 4px 0; }
+  .slider input { width: 100%; }
+  .slider output { color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; }
+  .part { border-top: 1px solid var(--line); padding-bottom: 4px; }
+  .reset { margin-top: 12px; }
+  [hidden] { display: none !important; }
+  @media (max-width: 760px) {
+    main { grid-template-columns: 1fr; }
+    aside { max-height: none; border-right: 0; border-bottom: 1px solid var(--line); }
+    #stageWrap { min-height: 55vh; order: -1; }
+    #stageWrap { position: sticky; top: 0; z-index: 1; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Model Check</h1>
+  <div class="modes">
+    <button type="button" id="modeMesh" class="on">Custom mesh</button>
+    <button type="button" id="modeFigure">Built in code</button>
+  </div>
+</header>
+<main>
+  <aside>
+    <p class="note" id="modeNote"></p>
+    <div id="kinds" class="chips"></div>
+
+    <h2>Clips</h2>
+    <input type="text" id="clipFilter" placeholder="Filter clips">
+    <select id="clip" size="10" style="margin-top:6px"></select>
+    <div class="row">
+      <button type="button" id="play">❚❚ Pause</button>
+      <button type="button" id="restart">Restart</button>
+      <label><input type="checkbox" id="loop" checked> Loop</label>
+    </div>
+    <div class="row">
+      Speed <input type="range" id="speed" min="0.1" max="2" step="0.05" value="1"> <span id="speedV">1.00×</span>
+    </div>
+    <div class="row"><input type="range" id="scrub" min="0" max="1" step="0.01" value="0" style="width:100%"></div>
+
+    <h2>Show</h2>
+    <div class="row">
+      <label><input type="checkbox" id="bones"> Joints</label>
+      <label><input type="checkbox" id="wire"> Wireframe</label>
+    </div>
+
+    <h2>Sizes</h2>
+    <div id="sliders"></div>
+  </aside>
+  <div id="stageWrap">
+    <div id="stage"></div>
+    <div id="info"></div>
+  </div>
+</main>
+<script src="vendor/three.min.js"></script>
+<script type="module" src="src/viewer.js"></script>
+</body>
+</html>
