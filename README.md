@@ -1,2 +1,47 @@
 # model_check
-Mode Check
+
+A small library for game characters. A character is either
+
+1. **a custom mesh**: a rigged `.glb` converted once by `tools/convert_glb.py` into baked data (the same layout as Nexus's `js/models_data.js`), or
+2. **a figure built in code**: primitives with sizes set by parameters (planned, Mode 2).
+
+Both bind to the same 15-joint rig (`src/rig.js`), so any clip plays on either.
+
+## Layout
+
+```
+src/rig.js        the joints, their parents, and the limb segments that can be resized
+src/models.js     decodes baked characters into typed arrays (no three.js needed)
+src/limbs.js      resizes limbs: length along a segment, width across it, blended through the skin weights
+src/mocap.js      plays motion-capture clips on any rig (ported from Nexus js/mocap.js; needs three.js)
+tools/convert_glb.py   .glb -> data/characters/<name>.js (Mode 1 converter; uses numpy and Pillow)
+data/nexus/       the Nexus crew models
+tests/            node --test (npm test)
+```
+
+## Converting a .glb
+
+```sh
+python3 tools/convert_glb.py path/to/model.glb <name> --out data/characters
+```
+
+Conventions: a skinned mesh with a Mixamo-style skeleton (Hips, Spine, Neck, Left/RightArm, ForeArm, Hand, UpLeg, Leg, Foot). Feet at y = 0, facing +Z, Left = +x. The arms are turned to hang straight down, and the height is set with `--height` (default 1.8 m).
+
+## Limb editing
+
+```js
+import { decode, editLimbs } from './src/index.js';
+const char = decode(data, 'ruen');
+const { pos, joints } = editLimbs(char, {
+  upperArmL: { length: 1.1 },
+  thighR: { length: 1.05, width: 0.9 },
+});
+```
+
+Factors are relative to 1. Length changes stretch the segment and move the joints beyond it; width scales the rest of the segment across its axis. Large changes (beyond about ±25%) will look stretched, because the vertices are moved, not re-modelled.
+
+## Tests
+
+```sh
+npm test
+```

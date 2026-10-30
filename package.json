@@ -1,0 +1,16 @@
+{
+  "name": "model_check",
+  "version": "0.1.0",
+  "description": "A library for characters: custom meshes baked from .glb files, and figures built in code, sharing one rig and one set of animations.",
+  "type": "module",
+  "main": "src/index.js",
+  "files": ["src", "data"],
+  "scripts": {
+    "test": "node --test tests/limbs.test.js"
+  },
+  "peerDependencies": {
+    "three": ">=0.128"
+  },
+  "license": "UNLICENSED",
+  "private": true
+}
