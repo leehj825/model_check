@@ -1,0 +1,172 @@
+#!/usr/bin/env python3
+"""Converts a skinned .glb (a Mixamo-style skeleton with skin weights) into a character module for src/models.js.
+
+usage:
+  python3 tools/convert_glb.py <model.glb> <name> [--out data/characters] [--tex 512] [--height 1.8]
+
+The output, <out>/<name>.js, has the same layout as Nexus's js/models_data.js: quantised vertices, normals and UVs,
+4 bone influences per vertex, a base colour texture and an emissive texture, all in one base64 'bin'. The bones are the
+15 joints of the Nexus rig (src/rig.js). Mixamo joints are merged into them (see JOINT_SOURCE and BONE_OF below).
+
+Conventions (the same as Nexus): feet at y = 0, facing +Z, the body centred on x = z = 0, Left = +x.
+Each arm is turned about its shoulder until it hangs straight down, so the mesh rests with its arms hanging, which is
+the rest pose the clips assume (this works for a T-pose or for arms that already hang). The tilt is therefore zero.
+UVs are used as they are in the file, because src/models.js loads textures with flipY = false, as Nexus does.
+"""
+import sys, os, io, json, base64, struct, argparse
+import numpy as np
+from PIL import Image
+
+BONES = ['hips', 'torso', 'head', 'hipL', 'kneeL', 'ankL', 'hipR', 'kneeR', 'ankR', 'shL', 'elL', 'wrL', 'shR', 'elR', 'wrR']
+# Nexus joint -> the Mixamo joint whose position it takes (the joint is the start of its segment)
+JOINT_SOURCE = {'hips': 'Hips', 'torso': 'Spine', 'head': 'Neck',
+                'hipL': 'LeftUpLeg', 'kneeL': 'LeftLeg', 'ankL': 'LeftFoot', 'shL': 'LeftArm', 'elL': 'LeftForeArm', 'wrL': 'LeftHand',
+                'hipR': 'RightUpLeg', 'kneeR': 'RightLeg', 'ankR': 'RightFoot', 'shR': 'RightArm', 'elR': 'RightForeArm', 'wrR': 'RightHand'}
+CT = {5120: np.int8, 5121: np.uint8, 5122: np.int16, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}
+NN = {'SCALAR': 1, 'VEC2': 2, 'VEC3': 3, 'VEC4': 4, 'MAT4': 16}
+
+
+def bone_of(name):
+    """Nexus bone name for a Mixamo joint name, or None when the joint carries no weight we keep (the clavicle goes to the torso)."""
+    n = name.replace('mixamorig:', '')
+    side = 'L' if n.startswith('Left') else 'R' if n.startswith('Right') else ''
+    if side:
+        n = n[len('Left'):] if side == 'L' else n[len('Right'):]
+    if n == 'Hips': return 'hips'
+    if n.startswith('Spine') or n == 'Shoulder': return 'torso'
+    if n in ('Neck', 'Head', 'HeadTop_End'): return 'head'
+    if n == 'Arm': return 'sh' + side
+    if n == 'ForeArm': return 'el' + side
+    if n == 'Hand' or (n.startswith('Hand') and n[4:5].isupper()):   # the hand and its fingers follow the wrist
+        return 'wr' + side
+    if n == 'UpLeg': return 'hip' + side
+    if n == 'Leg': return 'knee' + side
+    if n in ('Foot', 'ToeBase', 'Toe_End'): return 'ank' + side
+    return None
+
+
+def read_glb(path):
+    d = open(path, 'rb').read()
+    if d[:4] != b'glTF': sys.exit(f'{path} is not a binary .glb file')
+    cl = struct.unpack('<I', d[12:16])[0]
+    j = json.loads(d[20:20 + cl]); off = 20 + cl
+    blob = d[off + 8:off + 8 + struct.unpack('<I', d[off:off + 4])[0]]
+
+    def acc(i):
+        a = j['accessors'][i]; bv = j['bufferViews'][a['bufferView']]; n = NN[a['type']]; dt = np.dtype(CT[a['componentType']])
+        arr = np.frombuffer(blob, dt, a['count'] * n, bv.get('byteOffset', 0) + a.get('byteOffset', 0)).reshape(-1, n)
+        return arr.astype(np.float64) if dt.kind == 'f' else arr.astype(np.int64)
+
+    def image(tex_ref):
+        im = j['images'][j['textures'][tex_ref['index']]['source']]; bv = j['bufferViews'][im['bufferView']]
+        return Image.open(io.BytesIO(blob[bv.get('byteOffset', 0):bv.get('byteOffset', 0) + bv['byteLength']])).convert('RGB')
+
+    sk = j['skins'][0]
+    ibm = acc(sk['inverseBindMatrices']).reshape(-1, 4, 4)
+    names = [j['nodes'][x]['name'] for x in sk['joints']]
+    # glTF matrices are column-major, so each block is the transpose of the matrix; the inverse of the inverse bind matrix is the bind pose
+    jpos = {n.replace('mixamorig:', ''): np.linalg.inv(ibm[k].T)[:3, 3] for k, n in enumerate(names)}
+    jmap = [bone_of(n) for n in names]
+    P, N, U, I, SI, SW, base = [], [], [], [], [], [], 0
+    for m in j['meshes']:
+        for pr in m['primitives']:
+            a = pr['attributes']
+            P.append(acc(a['POSITION'])); N.append(acc(a['NORMAL'])); U.append(acc(a['TEXCOORD_0']))
+            I.append(acc(pr['indices']).ravel() + base); base += len(P[-1])
+            SI.append(acc(a['JOINTS_0'])); SW.append(acc(a['WEIGHTS_0']))
+    mat = j['materials'][0]['pbrMetallicRoughness']
+    base_img = image(mat['baseColorTexture']) if 'baseColorTexture' in mat else Image.new('RGB', (8, 8), (200, 200, 200))
+    emis_ref = j['materials'][0].get('emissiveTexture')
+    emis_img = image(emis_ref) if emis_ref else Image.new('RGB', (8, 8), (0, 0, 0))   # no glow map: a black one
+    cat = lambda xs: np.concatenate(xs)
+    return dict(pos=cat(P), nor=cat(N), uv=cat(U), idx=cat(I), ji=cat(SI), jw=cat(SW), jmap=jmap, jpos=jpos,
+                base=base_img, emis=emis_img, nodes=len(j['nodes']))
+
+
+def rot_about(p, origin, a):
+    """Turns point p (in the xy plane) about origin, z axis, by angle a."""
+    c, s = np.cos(a), np.sin(a)
+    d = np.asarray(p) - origin
+    return origin + np.array([c * d[0] - s * d[1], s * d[0] + c * d[1], d[2]])
+
+
+def jpeg(im, size, q=84):
+    buf = io.BytesIO(); im.resize((size, size), Image.LANCZOS).save(buf, 'JPEG', quality=q, optimize=True)
+    return buf.getvalue()
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('glb'); ap.add_argument('name')
+    ap.add_argument('--out', default='data/characters'); ap.add_argument('--tex', type=int, default=512)
+    ap.add_argument('--height', type=float, default=1.8, help='metres, feet to the top of the head')
+    args = ap.parse_args()
+
+    g = read_glb(args.glb)
+    pos, nor, uv, idx, ji, jw = g['pos'], g['nor'], g['uv'], g['idx'], g['ji'], g['jw']
+    if len(pos) > 65535: sys.exit(f'{len(pos)} vertices: over the 65535 the 16-bit index can hold')
+    unknown = sorted(n for n in g['jpos'] if bone_of(n) is None)
+    if unknown: print('joints with no bone (their weights are dropped):', ', '.join(unknown))
+
+    # --- merge the 4 influences into the 15 bones (sum the weights of joints that share a bone; keep the largest 4)
+    gb = np.array([[BONES.index(g['jmap'][k]) if g['jmap'][k] else -1 for k in row] for row in ji])
+    si = np.zeros((len(pos), 4), np.int64); sw = np.zeros((len(pos), 4))
+    for v in range(len(pos)):
+        acc = {}
+        for k in range(4):
+            if gb[v, k] >= 0 and jw[v, k] > 0: acc[gb[v, k]] = acc.get(gb[v, k], 0) + jw[v, k]
+        if not acc: acc = {BONES.index('hips'): 1.0}
+        for k, (b, w) in enumerate(sorted(acc.items(), key=lambda e: -e[1])[:4]): si[v, k] = b; sw[v, k] = w
+    sw /= np.maximum(sw.sum(1, keepdims=True), 1e-9)
+
+    # --- joints: rest positions from the bind pose, and the arms swung down about the shoulders
+    J = {b: np.array(g['jpos'][JOINT_SOURCE[b]]) for b in BONES}
+    for side in 'LR':                                     # turn each arm about its shoulder until it hangs straight down
+        S = J['sh' + side]; v = J['wr' + side] - S
+        a = -np.pi / 2 - np.arctan2(v[1], v[0]); a = (a + np.pi) % (2 * np.pi) - np.pi   # the shorter turn
+        wa = np.zeros(len(pos)); bi = [BONES.index(b) for b in ('sh' + side, 'el' + side, 'wr' + side)]
+        for k in range(4): wa += np.where(np.isin(si[:, k], bi), sw[:, k], 0)
+        turned = np.array([rot_about(p, S, a) for p in pos])
+        pos = pos + wa[:, None] * (turned - pos)
+        cn = np.array([[np.cos(a) * n[0] - np.sin(a) * n[1], np.sin(a) * n[0] + np.cos(a) * n[1], n[2]] for n in nor])
+        nor = nor + wa[:, None] * (cn - nor)
+        for b in ('el' + side, 'wr' + side): J[b] = rot_about(J[b], S, a)
+    # --- centre on the hips, feet at y = 0, scale to the height
+    ymin = pos[:, 1].min(); s = args.height / (pos[:, 1].max() - ymin)
+    centre = np.array([J['hips'][0], 0, J['hips'][2]])
+    X = lambda p: (np.asarray(p) - np.array([centre[0], ymin, centre[2]])) * s
+    pos = X(pos); J = {b: X(p) for b, p in J.items()}
+    nor = nor / np.maximum(np.linalg.norm(nor, axis=1, keepdims=True), 1e-9)
+    headtop = float(pos[:, 1].max())
+
+    if not (J['shL'][0] > 0 > J['shR'][0]):
+        print('warning: Left is not at +x here (shL x = %.3f); check the model faces +Z' % J['shL'][0])
+
+    # --- quantise (the decoder in src/models.js reverses each step)
+    pmin = pos.min(0); prange = np.maximum(pos.max(0) - pmin, 1e-6)
+    pq = np.round((pos - pmin) / prange * 65535).astype('<u2')
+    uq = np.round(np.clip(uv, 0, 1) * 65535).astype('<u2')
+    nq = np.round(nor * 127).astype('i1')
+    wq = np.round(sw * 255).astype(np.int32); wq[:, 0] += 255 - wq.sum(1)               # the four weights sum to exactly 255
+    iq = si.astype(np.uint8); wq = wq.astype(np.uint8)
+    tq = idx.astype('<u2').reshape(-1, 3)
+    lens = [pq.nbytes, uq.nbytes, nq.nbytes, iq.nbytes, wq.nbytes, tq.nbytes]
+    raw = b''.join(a.tobytes() for a in (pq, uq, nq, iq, wq, tq))
+    base_b, emis_b = jpeg(g['base'], args.tex), jpeg(g['emis'], args.tex)
+
+    meta = {'headTop': round(headtop, 4), 'nv': len(pos), 'nt': len(tq), 'pmin': [round(float(v), 6) for v in pmin],
+            'prange': [round(float(v), 6) for v in prange], 'joints': {b: [round(float(v), 4) for v in J[b]] for b in BONES},
+            'tilt': {'L': [0, 0, 0], 'R': [0, 0, 0]}, 'offset': 0, 'lens': lens,
+            'base': 'data:image/jpeg;base64,' + base64.b64encode(base_b).decode(),
+            'emissive': 'data:image/jpeg;base64,' + base64.b64encode(emis_b).decode()}
+    out = {'meta': {args.name: meta}, 'bones': BONES, 'bin': base64.b64encode(raw).decode()}
+    os.makedirs(args.out, exist_ok=True)
+    path = os.path.join(args.out, args.name + '.js')
+    with open(path, 'w') as f:
+        f.write('// Generated by tools/convert_glb.py from %s. Do not edit by hand.\nexport default ' % os.path.basename(args.glb))
+        f.write(json.dumps(out, separators=(',', ':')) + ';\n')
+    print('wrote %s: %d vertices, %d triangles, %d KB' % (path, len(pos), len(tq), os.path.getsize(path) // 1024))
+
+
+if __name__ == '__main__':
+    main()
