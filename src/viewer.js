@@ -9,12 +9,22 @@ import { buildFigure, PARTS, PRESETS } from './figure.js';
 import { BUILDERS, buildBuilt } from './builders/index.js';
 import crew from '../data/nexus/models.js';
 import anims from '../data/anims.js';
+import animsDeepward from '../data/anims_deepward.js';
 
 const THREE = globalThis.THREE;
 const $ = id => document.getElementById(id);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const CLIPS = compile(anims);
-const CLIP_NAMES = Object.keys(anims).sort();
+// The clip sets: the Nexus clips, and the Deepward hero's own (its sword is in the other hand)
+const CLIP_SETS = { nexus: anims, deepward: animsDeepward };
+const COMPILED = {};
+let CLIPS = null, CLIP_NAMES = [];
+function useClips(name) {
+  if (!COMPILED[name]) COMPILED[name] = compile(CLIP_SETS[name]);
+  if (CLIPS === COMPILED[name]) return;
+  CLIPS = COMPILED[name];
+  CLIP_NAMES = Object.keys(CLIP_SETS[name]).sort();
+  if (!CLIP_NAMES.includes(state.clip)) state.clip = CLIP_NAMES.includes('idle') ? 'idle' : CLIP_NAMES[0];
+}
 const KINDS = Object.keys(crew.meta);
 const NAMES = { ruen: 'Ruen', kyle: 'Kyle', yuna: 'Yuna', player: 'Jin', husk: 'Husk', brute: 'Husk Brute', loader: 'Loader Mech', enforcer: 'Enforcer', ceo: 'The CEO' };
 // Custom-mesh sliders: one per body part. Parts with two sides apply to both (the torso, neck, head and chest have one).
@@ -123,6 +133,7 @@ function applyMeshEdits() {
 function rebuild() {
   if (rig) scene.remove(rig.root);
   const preset = PRESETS[state.preset];
+  useClips(state.mode === 'mesh' ? 'nexus' : (preset.clips || 'nexus'));
   if (state.mode === 'mesh') rig = buildMeshRig();
   else if (preset.builder) rig = buildBuilt(preset.builder, BUILDERS[preset.builder].deform ? state.edits : state.figure);
   else rig = buildFigure(state.figure, preset);
@@ -175,7 +186,7 @@ function renderKinds() {
 
 function renderPresets() {
   const box = $('presets'); box.textContent = '';
-  for (const [id, p] of Object.entries(PRESETS)) box.append(chip(p.label, id === state.preset, () => { state.preset = id; state.figure = {}; rebuild(); renderPresets(); renderSliders(); updateInfo(); }));
+  for (const [id, p] of Object.entries(PRESETS)) box.append(chip(p.label, id === state.preset, () => { state.preset = id; state.figure = {}; rebuild(); renderPresets(); renderClips(); renderSliders(); updateInfo(); }));
 }
 
 function renderClips() {
@@ -302,6 +313,5 @@ function frame(now) {
 
 // ------------------------------------------------------------------ start
 resize(); wireCamera(); wirePanel();
-state.clip = CLIP_NAMES.includes('idle') ? 'idle' : CLIP_NAMES[0];
 rebuild(); renderKinds(); renderPresets(); renderClips(); renderModes(); renderSliders(); updateInfo();
 requestAnimationFrame(frame);

@@ -232,6 +232,8 @@ export function buildVending(factors = {}) {
   const names = ['hips', 'torso', 'head', 'shL', 'shR', 'elL', 'elR', 'wrL', 'wrR', 'hipL', 'hipR', 'kneeL', 'kneeR'];
   const j = {};
   names.forEach((n, i) => { j[n] = fig.bones[i]; });
+  // The figure's bone 3 is at -x (the game's own 'Left' on the figure's right). The clips assume Left at +x, so swap the sides.
+  for (const n of ['sh', 'el', 'wr', 'hip', 'knee']) { const a = j[n + 'L'], b = j[n + 'R']; j[n + 'L'] = b; j[n + 'R'] = a; }
   for (const s of ['L', 'R']) { const a = new THREE.Group(); a.position.set(0, -0.28, 0); j['knee' + s].add(a); j['ank' + s] = a; }
   const hf = (k) => factors.head?.[k] ?? 1;
   fig.bones[HEAD].scale.set(CONFIG.headScale * hf('width'), CONFIG.headScale * hf('length'), CONFIG.headScale * hf('width'));
