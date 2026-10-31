@@ -49,7 +49,7 @@ const MESH_PARTS = [
 ];
 const sides = id => (['torso', 'neck', 'head', 'chest'].includes(id) ? [id] : [id + 'L', id + 'R']);
 
-const state = { mode: 'mesh', kind: 'ruen', preset: 'default', grab: 0, clip: 'idle', t: 0, playing: true, speed: 1, loop: true, bones: false, wire: false, edits: {}, figure: {} };
+const state = { mode: 'mesh', kind: 'ruen', preset: 'default', clip: 'idle', t: 0, playing: true, speed: 1, loop: true, bones: false, wire: false, edits: {}, figure: {} };
 let rig = null, yaw = 0.5, pitch = 0.2, dist = 4.2;
 const target = new THREE.Vector3(0, 0.9, 0);
 
@@ -144,7 +144,6 @@ function rebuild() {
   scene.add(rig.root);
   if (rig.mesh) applyMeshEdits();
   makeOverlay();
-  $('poseHead').hidden = $('poseBox').hidden = !(rig.bones && rig.bones.some(b => FINGER_BONES.includes(b)));
   setWire(state.wire);
   updateOverlay();
 }
@@ -182,16 +181,18 @@ function pose(dt) {
   grabPose(rig);
 }
 
-// The grab: the fingers curl, the knuckles most. Only models with finger joints have them; others ignore it.
+// The hand pose: the fingers curl into the palm, as a fixed part of every pose. The hands hang with the palms facing the
+// body, so the fingers turn about the z axis, toward the palm: negative on the left (+x side), positive on the right.
+// Only models with finger joints have them; the rest ignore this.
 const CURL = { thumb: [0.5, 0.6, 0.4], index: [1.2, 1.4, 0.9], middle: [1.25, 1.45, 0.95], ring: [1.2, 1.4, 0.9], pinky: [1.1, 1.3, 0.85] };
-const AXIS_X = new THREE.Vector3(1, 0, 0), grabQ = new THREE.Quaternion();
+const CURL_AMOUNT = 0.9;
+const AXIS_Z = new THREE.Vector3(0, 0, 1), handQ = new THREE.Quaternion();
 function grabPose(r) {
-  if (!r.bones || state.grab <= 0) return;
+  if (!r.bones) return;
   for (const b of FINGER_BONES) {
     if (!r.j[b]) continue;
-    const f = b.slice(0, -2), k = +b[b.length - 1];
-    const turn = state.grab * CURL[f][k - 1] * (b.endsWith('R2') || b.endsWith('R1') || b.endsWith('R3') ? -1 : 1);
-    r.j[b].quaternion.copy(grabQ.setFromAxisAngle(AXIS_X, turn));
+    const f = b.slice(0, -2), k = +b[b.length - 1], side = b[b.length - 2] === 'L' ? -1 : 1;
+    r.j[b].quaternion.copy(handQ.setFromAxisAngle(AXIS_Z, side * CURL_AMOUNT * CURL[f][k - 1]));
   }
 }
 
@@ -290,7 +291,6 @@ function wirePanel() {
   $('scrub').addEventListener('input', e => { state.playing = false; state.t = +e.target.value; updateInfo(); });
   $('bones').addEventListener('change', e => { state.bones = e.target.checked; if (overlay) overlay.visible = state.bones; });
   $('wire').addEventListener('change', e => setWire(e.target.checked));
-  $('grab').addEventListener('input', e => { state.grab = +e.target.value; });
 }
 
 // ------------------------------------------------------------------ camera and loop
