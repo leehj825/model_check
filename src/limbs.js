@@ -27,7 +27,8 @@ function regions(char) {
   const out = {
     neck: { origin: R.head, axis: [0, 1, 0], L: neckL, own: ['head'], carry: ['head'] },
     head: { origin: [R.head[0], R.head[1] + neckL, R.head[2]], axis: [0, 1, 0], L: top - R.head[1] - neckL, own: ['head'], carry: [] },
-    chest: { origin: R.torso, axis: [0, 1, 0], L: R.head[1] - R.torso[1], own: ['torso', 'head'], carry: ['head'] },
+    // the chest's width fades nowhere: its skin is the whole torso, even where the joints are closer than the body is tall
+    chest: { origin: R.torso, axis: [0, 1, 0], L: R.head[1] - R.torso[1], own: ['torso', 'head'], carry: ['head'], fadeFree: true },
   };
   for (const s of ['L', 'R']) {
     const sh = R['sh' + s];
@@ -41,7 +42,9 @@ function regions(char) {
 // edits: { neck: { length, width }, chest: { width, depth }, foot: { length, width, height }, thighL: { length }, ... }
 // Names are the regions above or the SEGMENTS in rig.js. A missing factor is 1; depth and height default to width.
 // Returns { pos (Float32Array, nv*3), joints ({ bone: [x, y, z] }) } for the edited character.
-export function editLimbs(char, edits = {}) {
+// The move for a character's rest pose: move(point, w) returns where a point goes, w(set) being how much it belongs to
+// a set of bones. Used for skinned vertices (editLimbs) and for rigid meshes (a mesh belongs to the joint it hangs from).
+export function makeMover(char, edits = {}) {
   const rest = char.joints, regs = regions(char);
   const parts = Object.entries(edits).map(([name, f]) => {
     let o, a, L, own, carry;
@@ -52,7 +55,7 @@ export function editLimbs(char, edits = {}) {
     } else throw new Error(`unknown segment "${name}"`);
     const Wx = f.width ?? 1, Wz = f.depth ?? Wx, Wy = f.height ?? Wx;
     const reach = new Set([...own, ...carry]);                 // the skin that stretches with the part: its own, and what it carries
-    return { o, a, L, own: new Set(own), carry: new Set(carry), reach, len: f.length ?? 1, Wx, Wy, Wz };
+    return { o, a, L, own: new Set(own), carry: new Set(carry), reach, len: f.length ?? 1, Wx, Wy, Wz, fadeFree: !!(regs[name]?.fadeFree) };
   });
 
   // Moves one point (a vertex or a joint) by the parts. w(set) says how much the point belongs to a set of bones.
@@ -62,7 +65,7 @@ export function editLimbs(char, edits = {}) {
       const rel = sub(point, s.o), t = dot(rel, s.a) / s.L;
       const along = (s.len - 1) * s.L * clamp01(t);                                   // 0 at the near end, full past the far end
       const fade = t < 0 ? 1 + t / FADE : t > 1 ? 1 - (t - 1) / FADE : 1;
-      const k = clamp01(fade);
+      const k = s.fadeFree ? 1 : clamp01(fade);
       const across = dot(rel, s.a);
       const perp = [rel[0] - s.a[0] * across, rel[1] - s.a[1] * across, rel[2] - s.a[2] * across];
       const scaled = [perp[0] * s.Wx, perp[1] * s.Wy, perp[2] * s.Wz];
@@ -72,6 +75,12 @@ export function editLimbs(char, edits = {}) {
     return out;
   };
 
+  return move;
+}
+
+// Returns { pos (Float32Array, nv*3), joints ({ bone: [x, y, z] }) } for the edited character (skinned, see makeMover).
+export function editLimbs(char, edits = {}) {
+  const rest = char.joints, move = makeMover(char, edits);
   const pos = new Float32Array(char.nv * 3);
   for (let v = 0; v < char.nv; v++) {
     const p = [char.pos[v * 3], char.pos[v * 3 + 1], char.pos[v * 3 + 2]];

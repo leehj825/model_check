@@ -124,7 +124,7 @@ function rebuild() {
   if (rig) scene.remove(rig.root);
   const preset = PRESETS[state.preset];
   if (state.mode === 'mesh') rig = buildMeshRig();
-  else if (preset.builder) rig = buildBuilt(preset.builder, state.figure);
+  else if (preset.builder) rig = buildBuilt(preset.builder, BUILDERS[preset.builder].deform ? state.edits : state.figure);
   else rig = buildFigure(state.figure, preset);
   scene.add(rig.root);
   if (rig.mesh) applyMeshEdits();
@@ -190,16 +190,18 @@ function renderClips() {
 // The size sliders for the current mode. Each one writes into the edits (mesh) or the factors (figure) and updates the body.
 function renderSliders() {
   const box = $('sliders'); box.textContent = '';
-  const fixed = state.mode === 'figure' && PRESETS[state.preset].builder && !BUILDERS[PRESETS[state.preset].builder].supports.head && Object.keys(BUILDERS[PRESETS[state.preset].builder].supports).length === 0;
-  const sup = state.mode === 'figure' && PRESETS[state.preset].builder ? BUILDERS[PRESETS[state.preset].builder].supports : null;
-  const list = (state.mode === 'mesh' ? MESH_PARTS : PARTS).filter(p => !sup || sup[p.id]);
+  // Custom meshes and the deformable built figures take the custom mesh's sliders; the stranger has its own.
+  const deformed = state.mode === 'figure' && !!PRESETS[state.preset].builder && !!BUILDERS[PRESETS[state.preset].builder].deform;
+  const meshStyle = state.mode === 'mesh' || deformed;
+  const sup = state.mode === 'figure' && !deformed && PRESETS[state.preset].builder ? BUILDERS[PRESETS[state.preset].builder].supports : null;
+  const list = (meshStyle ? MESH_PARTS : PARTS).filter(p => !sup || sup[p.id]);
   const keysOf = p => ['length', 'width', 'depth', 'height'].filter(k => p[k] && (!sup || sup[p.id].includes(k)));
-  const get = (id, k) => state.mode === 'mesh' ? (state.edits[sides(id)[0]]?.[k] ?? 1) : (state.figure[id]?.[k] ?? 1);
+  const get = (id, k) => meshStyle ? (state.edits[sides(id)[0]]?.[k] ?? 1) : (state.figure[id]?.[k] ?? 1);
   const set = (id, k, v) => {
-    if (state.mode === 'mesh') {
+    if (meshStyle) {
       const part = list.find(x => x.id === id), keys = part.linked ? ['length', 'width'] : [k];
       for (const s of sides(id)) { const e = { ...state.edits[s] }; for (const key of keys) e[key] = v; state.edits[s] = e; }
-      applyMeshEdits();
+      if (rig.mesh) applyMeshEdits(); else rebuild();
     }
     else { state.figure[id] = { ...state.figure[id], [k]: v }; rebuild(); }
   };
@@ -219,8 +221,7 @@ function renderSliders() {
     box.append(group);
   }
   const reset = document.createElement('button'); reset.type = 'button'; reset.className = 'reset'; reset.textContent = 'Reset sizes';
-  reset.addEventListener('click', () => { if (state.mode === 'mesh') { state.edits = {}; applyMeshEdits(); } else { state.figure = {}; rebuild(); } renderSliders(); });
-  if (fixed) { const n = document.createElement('p'); n.className = 'note'; n.textContent = 'This figure is the game\'s own code, so its sizes are fixed for now.'; box.append(n); }
+  reset.addEventListener('click', () => { if (meshStyle) { state.edits = {}; if (rig.mesh) applyMeshEdits(); else rebuild(); } else { state.figure = {}; rebuild(); } renderSliders(); });
   box.append(reset);
 }
 
