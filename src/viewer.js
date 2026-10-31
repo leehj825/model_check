@@ -1,0 +1,270 @@
+// The Model Check viewer. Two modes share one stage, one clip player and one set of size controls:
+//   Custom mesh: a baked Nexus character (src/models.js); limbs are resized by blending the skin (src/limbs.js).
+//   Built in code: a figure from primitives (src/figure.js); parts are resized by rebuilding the rest pose.
+import { BONES, PARENT, SEGMENTS } from './rig.js';
+import { decode } from './models.js';
+import { editLimbs } from './limbs.js';
+import { compile, sample } from './mocap.js';
+import { buildFigure, PARTS } from './figure.js';
+import crew from '../data/nexus/models.js';
+import anims from '../data/anims.js';
+
+const THREE = globalThis.THREE;
+const $ = id => document.getElementById(id);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const CLIPS = compile(anims);
+const CLIP_NAMES = Object.keys(anims).sort();
+const KINDS = Object.keys(crew.meta);
+const NAMES = { ruen: 'Ruen', kyle: 'Kyle', yuna: 'Yuna', player: 'Jin', husk: 'Husk', brute: 'Husk Brute', loader: 'Loader Mech', enforcer: 'Enforcer', ceo: 'The CEO' };
+// Custom-mesh sliders: one per body part, applied to both sides (the torso and neck have no side)
+const MESH_PARTS = [
+  { id: 'neck', label: 'Chest & neck', length: [0.7, 1.3], width: [0.6, 1.4] },
+  { id: 'torso', label: 'Waist', length: [0.7, 1.3], width: [0.6, 1.4] },
+  { id: 'pelvis', label: 'Hips', length: null, width: [0.6, 1.4] },
+  { id: 'shoulder', label: 'Shoulders', length: null, width: [0.6, 1.4] },
+  { id: 'upperArm', label: 'Upper arms', length: [0.75, 1.25], width: [0.6, 1.4] },
+  { id: 'forearm', label: 'Forearms', length: [0.75, 1.25], width: [0.6, 1.4] },
+  { id: 'thigh', label: 'Thighs', length: [0.75, 1.25], width: [0.6, 1.4] },
+  { id: 'shin', label: 'Shins', length: [0.75, 1.25], width: [0.6, 1.4] },
+];
+const sides = id => (id === 'torso' || id === 'neck' ? [id] : [id + 'L', id + 'R']);
+
+const state = { mode: 'mesh', kind: 'ruen', clip: 'idle', t: 0, playing: true, speed: 1, loop: true, bones: false, wire: false, edits: {}, figure: {} };
+let rig = null, yaw = 0.5, pitch = 0.2, dist = 4.2;
+const target = new THREE.Vector3(0, 0.9, 0);
+
+// ------------------------------------------------------------------ stage
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.outputEncoding = THREE.sRGBEncoding;
+$('stage').append(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0a0f1c);
+scene.add(new THREE.HemisphereLight(0x9fb8ff, 0x261c16, 1.0));
+const key = new THREE.DirectionalLight(0xfff0dc, 1.1); key.position.set(3, 5, 4); scene.add(key);
+const rim = new THREE.DirectionalLight(0x3ff0ff, 0.8); rim.position.set(-4, 3, -4); scene.add(rim);
+const grid = new THREE.GridHelper(16, 32, 0x3ff0ff, 0x1f3040); grid.material.transparent = true; grid.material.opacity = 0.5; scene.add(grid);
+const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 100);
+
+// the joints as lines: each bone runs from its parent joint to itself
+const overlay = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(
+  BONES.filter(b => PARENT[b]).flatMap(b => [new THREE.Vector3(), new THREE.Vector3()])),
+  new THREE.LineBasicMaterial({ color: 0xffd24a, depthTest: false, transparent: true }));
+overlay.renderOrder = 10; overlay.frustumCulled = false; overlay.visible = false; scene.add(overlay);
+const pa = new THREE.Vector3(), pb = new THREE.Vector3();
+function updateOverlay() {
+  const pts = overlay.geometry.attributes.position;
+  let i = 0;
+  for (const b of BONES) {
+    if (!PARENT[b]) continue;
+    rig.j[b].getWorldPosition(pb); rig.j[PARENT[b]].getWorldPosition(pa);
+    pts.setXYZ(i++, pa.x, pa.y, pa.z); pts.setXYZ(i++, pb.x, pb.y, pb.z);
+  }
+  pts.needsUpdate = true;
+}
+
+// ------------------------------------------------------------------ characters
+function meshMaterial(char) {
+  const tex = src => { const t = new THREE.TextureLoader().load(src); t.flipY = false; t.encoding = THREE.sRGBEncoding; return t; };
+  return new THREE.MeshStandardMaterial({ map: tex(char.base), emissiveMap: tex(char.emissive), emissive: 0xffffff, emissiveIntensity: 1.6, roughness: 0.85, metalness: 0, skinning: true });
+}
+
+function buildMeshRig() {
+  const char = decode(crew, state.kind);
+  const root = new THREE.Group(), j = {};
+  for (const b of BONES) { j[b] = new THREE.Group(); j[b].name = b; }
+  for (const b of BONES) { if (PARENT[b]) j[PARENT[b]].add(j[b]); else root.add(j[b]); }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(char.pos), 3));   // a copy: the edits write into it
+  geo.setAttribute('normal', new THREE.BufferAttribute(char.nor, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(char.uv, 2));
+  geo.setAttribute('skinIndex', new THREE.BufferAttribute(new Uint16Array(char.skinIndex), 4));
+  geo.setAttribute('skinWeight', new THREE.BufferAttribute(char.skinWeight, 4));
+  geo.setIndex(new THREE.BufferAttribute(char.index, 1));
+  const mesh = new THREE.SkinnedMesh(geo, meshMaterial(char));
+  mesh.frustumCulled = false;
+  root.add(mesh);
+  return { kind: 'mesh', char, root, mesh, j, hips: j.hips, tilt: char.tilt, hipsRest: char.joints.hips[1] };
+}
+
+// Re-poses a custom mesh for the current limb edits: the vertices move, the bones move to the new joints, and the skin is rebound
+function applyMeshEdits() {
+  const { pos, joints } = editLimbs(rig.char, state.edits);
+  const attr = rig.mesh.geometry.attributes.position;
+  attr.array.set(pos); attr.needsUpdate = true;
+  for (const b of BONES) {
+    const p = PARENT[b];
+    rig.j[b].position.fromArray(p ? joints[b].map((v, i) => v - joints[p][i]) : joints[b]);
+    rig.j[b].quaternion.identity();
+  }
+  rig.root.updateMatrixWorld(true);
+  rig.mesh.bind(new THREE.Skeleton(BONES.map(b => rig.j[b])));
+  rig.hipsRest = joints.hips[1];
+}
+
+// Built figures are rebuilt from the sizes; the viewer keeps the wireframe setting
+function rebuild() {
+  if (rig) scene.remove(rig.root);
+  rig = state.mode === 'mesh' ? buildMeshRig() : buildFigure(state.figure);
+  scene.add(rig.root);
+  if (rig.mesh) applyMeshEdits();
+  setWire(state.wire);
+  updateOverlay();
+}
+
+// Mirrors the arm lean of a custom mesh so the arms hang straight down, as the clips assume (ported from Nexus characters.js)
+const zq = new THREE.Quaternion(), zn = new THREE.Quaternion(), Z = new THREE.Vector3(0, 0, 1);
+function undoAPose(r) {
+  if (!r.tilt) return;
+  for (const k of ['L', 'R']) {
+    const [up, fore, hand] = r.tilt[k];
+    r.j['sh' + k].quaternion.multiply(zn.setFromAxisAngle(Z, -up));
+    r.j['el' + k].quaternion.premultiply(zq.setFromAxisAngle(Z, up)).multiply(zn.setFromAxisAngle(Z, -fore));
+    r.j['wr' + k].quaternion.premultiply(zq.setFromAxisAngle(Z, fore)).multiply(zn.setFromAxisAngle(Z, -hand));
+  }
+}
+
+function setWire(on) {
+  state.wire = on;
+  if (!rig) return;
+  rig.root.traverse(o => { if (o.isMesh) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { m.wireframe = on; }); });
+}
+
+// ------------------------------------------------------------------ motion
+function pose(dt) {
+  const c = CLIPS[state.clip];
+  if (!c) return;
+  if (state.playing) state.t += dt * state.speed;
+  if (!c.loop) {                                  // a one-shot clip wraps when Loop is on, and holds its last frame when it is off
+    if (state.loop) state.t %= c.d;
+    else state.t = Math.min(state.t, c.d);
+  }
+  for (const b of BONES) rig.j[b].quaternion.identity();
+  sample(CLIPS, rig, state.clip, state.t);
+  undoAPose(rig);
+}
+
+// ------------------------------------------------------------------ panel
+const chip = (text, on, pick) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = text; b.classList.toggle('on', on); b.addEventListener('click', pick); return b; };
+
+function renderKinds() {
+  const box = $('kinds'); box.textContent = '';
+  for (const k of KINDS) box.append(chip(NAMES[k] || k, k === state.kind, () => { state.kind = k; rebuild(); renderKinds(); updateInfo(); }));
+}
+
+function renderClips() {
+  const q = $('clipFilter').value.trim().toLowerCase(), sel = $('clip');
+  sel.textContent = '';
+  for (const n of CLIP_NAMES) {
+    if (q && !n.toLowerCase().includes(q)) continue;
+    const o = document.createElement('option'); o.value = n; o.textContent = n; o.selected = n === state.clip; sel.append(o);
+  }
+}
+
+// The size sliders for the current mode. Each one writes into the edits (mesh) or the factors (figure) and updates the body.
+function renderSliders() {
+  const box = $('sliders'); box.textContent = '';
+  const list = state.mode === 'mesh' ? MESH_PARTS : PARTS;
+  const get = (id, k) => state.mode === 'mesh' ? (state.edits[sides(id)[0]]?.[k] ?? 1) : (state.figure[id]?.[k] ?? 1);
+  const set = (id, k, v) => {
+    if (state.mode === 'mesh') { for (const s of sides(id)) state.edits[s] = { ...state.edits[s], [k]: v }; applyMeshEdits(); }
+    else { state.figure[id] = { ...state.figure[id], [k]: v }; rebuild(); }
+  };
+  for (const p of list) {
+    const group = document.createElement('div'); group.className = 'part';
+    const h = document.createElement('h3'); h.textContent = p.label; group.append(h);
+    for (const [k, label] of [['length', 'Length'], ['width', 'Width']]) {
+      if (!p[k]) continue;
+      const [lo, hi] = p[k], row = document.createElement('label'); row.className = 'slider';
+      const out = document.createElement('output');
+      const input = document.createElement('input');
+      Object.assign(input, { type: 'range', min: lo, max: hi, step: 0.01, value: get(p.id, k) });
+      out.textContent = get(p.id, k).toFixed(2) + '×';
+      input.addEventListener('input', () => { set(p.id, k, +input.value); out.textContent = (+input.value).toFixed(2) + '×'; });
+      row.append(label + ' ', input, out); group.append(row);
+    }
+    box.append(group);
+  }
+  const reset = document.createElement('button'); reset.type = 'button'; reset.className = 'reset'; reset.textContent = 'Reset sizes';
+  reset.addEventListener('click', () => { if (state.mode === 'mesh') { state.edits = {}; applyMeshEdits(); } else { state.figure = {}; rebuild(); } renderSliders(); });
+  box.append(reset);
+}
+
+function renderModes() {
+  $('modeMesh').classList.toggle('on', state.mode === 'mesh');
+  $('modeFigure').classList.toggle('on', state.mode === 'figure');
+  $('kinds').hidden = state.mode !== 'mesh';
+  $('modeNote').textContent = state.mode === 'mesh'
+    ? 'Custom meshes from the Nexus crew. Sizes blend the skin, so big changes stretch the mesh.'
+    : 'A figure built in code from primitives. Sizes rebuild the body, so it never stretches.';
+}
+
+function setMode(m) {
+  if (state.mode === m) return;
+  state.mode = m; rebuild(); renderModes(); renderSliders(); updateInfo();
+}
+
+function updateInfo() {
+  const c = CLIPS[state.clip];
+  $('info').textContent = `${state.mode === 'mesh' ? (NAMES[state.kind] || state.kind) : 'Built in code'} · ${state.clip} · ${state.t.toFixed(2)} / ${c ? c.d.toFixed(2) : '0'} s`;
+  if (c) { $('scrub').max = c.d; $('scrub').value = Math.min(state.t, c.d); }
+  $('play').textContent = state.playing ? '❚❚ Pause' : '▶ Play';
+}
+
+function wirePanel() {
+  $('modeMesh').addEventListener('click', () => setMode('mesh'));
+  $('modeFigure').addEventListener('click', () => setMode('figure'));
+  $('clipFilter').addEventListener('input', renderClips);
+  $('clip').addEventListener('change', e => { state.clip = e.target.value; state.t = 0; updateInfo(); });
+  $('play').addEventListener('click', () => { state.playing = !state.playing; updateInfo(); });
+  $('restart').addEventListener('click', () => { state.t = 0; updateInfo(); });
+  $('loop').addEventListener('change', e => { state.loop = e.target.checked; });
+  $('speed').addEventListener('input', e => { state.speed = +e.target.value; $('speedV').textContent = state.speed.toFixed(2) + '×'; });
+  $('scrub').addEventListener('input', e => { state.playing = false; state.t = +e.target.value; updateInfo(); });
+  $('bones').addEventListener('change', e => { state.bones = e.target.checked; overlay.visible = state.bones; });
+  $('wire').addEventListener('change', e => setWire(e.target.checked));
+}
+
+// ------------------------------------------------------------------ camera and loop
+function placeCamera() {
+  camera.position.set(target.x + Math.sin(yaw) * Math.cos(pitch) * dist, target.y + Math.sin(pitch) * dist, target.z + Math.cos(yaw) * Math.cos(pitch) * dist);
+  camera.lookAt(target);
+}
+
+function resize() {
+  const el = $('stage');
+  const w = Math.max(1, el.clientWidth), h = Math.max(1, el.clientHeight);
+  renderer.setSize(w, h, false);
+  renderer.domElement.style.width = w + 'px'; renderer.domElement.style.height = h + 'px';
+  camera.aspect = w / h; camera.fov = h > w ? 55 : 40; camera.updateProjectionMatrix();
+}
+
+function wireCamera() {
+  const cv = renderer.domElement; let drag = null;
+  cv.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY }; cv.setPointerCapture(e.pointerId); });
+  cv.addEventListener('pointermove', e => {
+    if (!drag) return;
+    yaw -= (e.clientX - drag.x) * 0.008; pitch = clamp(pitch + (e.clientY - drag.y) * 0.006, -0.2, 1.3);
+    drag = { x: e.clientX, y: e.clientY };
+  });
+  const end = () => { drag = null; };
+  cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
+  cv.addEventListener('wheel', e => { e.preventDefault(); dist = clamp(dist * (1 + e.deltaY * 0.001), 1.5, 14); }, { passive: false });
+  cv.addEventListener('dblclick', () => { yaw = 0.5; pitch = 0.2; dist = 4.2; });
+  window.addEventListener('resize', resize);
+}
+
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (rig) { pose(dt); updateOverlay(); updateInfo(); }
+  placeCamera();
+  renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+
+// ------------------------------------------------------------------ start
+resize(); wireCamera(); wirePanel();
+state.clip = CLIP_NAMES.includes('idle') ? 'idle' : CLIP_NAMES[0];
+rebuild(); renderKinds(); renderClips(); renderModes(); renderSliders(); updateInfo();
+requestAnimationFrame(frame);

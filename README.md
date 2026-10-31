@@ -14,8 +14,13 @@ src/rig.js        the joints, their parents, and the limb segments that can be r
 src/models.js     decodes baked characters into typed arrays (no three.js needed)
 src/limbs.js      resizes limbs: length along a segment, width across it, blended through the skin weights
 src/mocap.js      plays motion-capture clips on any rig (ported from Nexus js/mocap.js; needs three.js)
+src/figure.js     Mode 2: a figure built in code, sized by part (the sliders are listed in PARTS)
+src/viewer.js     the viewer page (both modes, clips, sizes)
+index.html        the viewer page
+vendor/           three.js r128 (MIT, see LICENSE-three.txt), loaded as a global THREE
 tools/convert_glb.py   .glb -> data/characters/<name>.js (Mode 1 converter; uses numpy and Pillow)
 data/nexus/       the Nexus crew models
+data/anims.js     the clips from Nexus (DW_ANIMS), copied from js/anims*.js
 tests/            node --test (npm test)
 ```
 
@@ -39,6 +44,18 @@ const { pos, joints } = editLimbs(char, {
 ```
 
 Factors are relative to 1. Length changes stretch the segment and move the joints beyond it; width scales the rest of the segment across its axis. Large changes (beyond about ±25%) will look stretched, because the vertices are moved, not re-modelled.
+
+## Viewer
+
+Serve the folder and open it in a browser (no build step):
+
+```sh
+python3 -m http.server 8080
+# then open http://localhost:8080/index.html
+```
+
+- **Custom mesh**: pick a Nexus crew member, play clips, and resize the body parts. The sizes blend the skin, so large changes stretch the mesh.
+- **Built in code**: a figure from primitives (`src/figure.js`). Each size slider rebuilds the body, so it never stretches. The same clips play on it.
 
 ## Tests
 
