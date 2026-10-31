@@ -55,7 +55,7 @@ python3 -m http.server 8080
 ```
 
 - **Custom mesh**: pick a Nexus crew member, play clips, and resize the body parts. The sizes blend the skin, so large changes stretch the mesh.
-- **Built in code**: a figure from primitives (`src/figure.js`). Each size slider rebuilds the body, so it never stretches. The same clips play on it.
+- **Built in code**: a figure from primitives (`src/figure.js`). Each size slider rebuilds the body, so it never stretches. The same clips play on it. Presets give the figure the proportions and colours of four characters from other projects: the Nexus Stranger, the Vending Machine Tycoon player, the Nightfall Settlement leader and the Deepward player. They are close approximations built from primitives, not exact copies.
 
 ## Tests
 

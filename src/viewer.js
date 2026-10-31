@@ -5,7 +5,7 @@ import { BONES, PARENT, SEGMENTS } from './rig.js';
 import { decode } from './models.js';
 import { editLimbs } from './limbs.js';
 import { compile, sample } from './mocap.js';
-import { buildFigure, PARTS } from './figure.js';
+import { buildFigure, PARTS, PRESETS } from './figure.js';
 import crew from '../data/nexus/models.js';
 import anims from '../data/anims.js';
 
@@ -29,7 +29,7 @@ const MESH_PARTS = [
 ];
 const sides = id => (id === 'torso' || id === 'neck' ? [id] : [id + 'L', id + 'R']);
 
-const state = { mode: 'mesh', kind: 'ruen', clip: 'idle', t: 0, playing: true, speed: 1, loop: true, bones: false, wire: false, edits: {}, figure: {} };
+const state = { mode: 'mesh', kind: 'ruen', preset: 'default', clip: 'idle', t: 0, playing: true, speed: 1, loop: true, bones: false, wire: false, edits: {}, figure: {} };
 let rig = null, yaw = 0.5, pitch = 0.2, dist = 4.2;
 const target = new THREE.Vector3(0, 0.9, 0);
 
@@ -116,7 +116,7 @@ function applyMeshEdits() {
 // Built figures are rebuilt from the sizes; the viewer keeps the wireframe setting
 function rebuild() {
   if (rig) scene.remove(rig.root);
-  rig = state.mode === 'mesh' ? buildMeshRig() : buildFigure(state.figure);
+  rig = state.mode === 'mesh' ? buildMeshRig() : buildFigure(state.figure, PRESETS[state.preset]);
   scene.add(rig.root);
   if (rig.mesh) applyMeshEdits();
   makeOverlay();
@@ -164,6 +164,11 @@ function renderKinds() {
   for (const k of KINDS) box.append(chip(NAMES[k] || k, k === state.kind, () => { state.kind = k; rebuild(); renderKinds(); updateInfo(); }));
 }
 
+function renderPresets() {
+  const box = $('presets'); box.textContent = '';
+  for (const [id, p] of Object.entries(PRESETS)) box.append(chip(p.label, id === state.preset, () => { state.preset = id; rebuild(); renderPresets(); updateInfo(); }));
+}
+
 function renderClips() {
   const q = $('clipFilter').value.trim().toLowerCase(), sel = $('clip');
   sel.textContent = '';
@@ -206,6 +211,8 @@ function renderModes() {
   $('modeMesh').classList.toggle('on', state.mode === 'mesh');
   $('modeFigure').classList.toggle('on', state.mode === 'figure');
   $('kinds').hidden = state.mode !== 'mesh';
+  $('presets').hidden = state.mode !== 'figure';
+  $('presetsHead').hidden = state.mode !== 'figure';
   $('modeNote').textContent = state.mode === 'mesh'
     ? 'Custom meshes from the Nexus crew. Sizes blend the skin, so big changes stretch the mesh.'
     : 'A figure built in code from primitives. Sizes rebuild the body, so it never stretches.';
@@ -218,7 +225,7 @@ function setMode(m) {
 
 function updateInfo() {
   const c = CLIPS[state.clip];
-  $('info').textContent = `${state.mode === 'mesh' ? (NAMES[state.kind] || state.kind) : 'Built in code'} · ${state.clip} · ${state.t.toFixed(2)} / ${c ? c.d.toFixed(2) : '0'} s`;
+  $('info').textContent = `${state.mode === 'mesh' ? (NAMES[state.kind] || state.kind) : PRESETS[state.preset].label} · ${state.clip} · ${state.t.toFixed(2)} / ${c ? c.d.toFixed(2) : '0'} s`;
   if (c) { $('scrub').max = c.d; $('scrub').value = Math.min(state.t, c.d); }
   $('play').textContent = state.playing ? '❚❚ Pause' : '▶ Play';
 }
@@ -278,5 +285,5 @@ function frame(now) {
 // ------------------------------------------------------------------ start
 resize(); wireCamera(); wirePanel();
 state.clip = CLIP_NAMES.includes('idle') ? 'idle' : CLIP_NAMES[0];
-rebuild(); renderKinds(); renderClips(); renderModes(); renderSliders(); updateInfo();
+rebuild(); renderKinds(); renderPresets(); renderClips(); renderModes(); renderSliders(); updateInfo();
 requestAnimationFrame(frame);
