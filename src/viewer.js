@@ -7,7 +7,7 @@ import { editLimbs } from './limbs.js';
 import { compile, sample } from './mocap.js';
 import { buildFigure, PARTS, PRESETS } from './figure.js';
 import { BUILDERS, buildBuilt } from './builders/index.js';
-import { addHandPieces } from './builders/hands.js';
+import { addHandPieces, DEFAULT_HAND } from './builders/hands.js';
 import crew from '../data/nexus/models.js';
 import knight from '../data/characters/medieval_knight.js';
 // The Nexus characters with source GLB files, converted (tools/convert_glb.py): they replace the baked crew data for these keys
@@ -148,7 +148,7 @@ function rebuild() {
   useClips(state.mode === 'mesh' ? 'nexus' : (preset.clips || 'nexus'));
   if (state.mode === 'mesh') rig = buildMeshRig();
   else if (preset.builder) rig = buildBuilt(preset.builder, BUILDERS[preset.builder].deform ? state.edits : state.figure);
-  else rig = addHandPieces(buildFigure(state.figure, preset), preset.colours?.skin ?? 0x8fa0bb);
+  else rig = addHandPieces(buildFigure(state.figure, preset), preset.colours?.skin ?? 0x8fa0bb, DEFAULT_HAND);
   scene.add(rig.root);
   if (rig.mesh) applyMeshEdits();
   makeOverlay();
