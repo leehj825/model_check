@@ -7,6 +7,18 @@ export const PARENT = {
   shL: 'torso', elL: 'shL', wrL: 'elL', shR: 'torso', elR: 'shR', wrR: 'elR',
 };
 
+// The finger joints, for models whose skeleton has hands (the Mixamo-style models): three per finger, from the wrist out.
+// They are not in BONES: a model without them has the 15 joints only. Their names: indexL1 (index finger, left, first joint).
+export const FINGERS = ['thumb', 'index', 'middle', 'ring', 'pinky'];
+export const FINGER_BONES = [];
+for (const side of ['L', 'R']) for (const f of FINGERS) for (let k = 1; k <= 3; k++) {
+  const name = f + side + k;
+  FINGER_BONES.push(name);
+  PARENT[name] = k === 1 ? 'wr' + side : f + side + (k - 1);
+}
+// The finger joints of one side ('L' or 'R') that a model has
+export const fingersOf = (side) => FINGER_BONES.filter(b => b[b.length - 2] === side);
+
 // The limb segments that can be resized, by name -> the joint at the far end of the segment.
 // A segment runs from its joint's parent to the joint: 'thighL' is hipL -> kneeL.
 export const SEGMENTS = {

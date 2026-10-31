@@ -36,6 +36,10 @@ python3 tools/convert_glb.py path/to/model.glb <name> --out data/characters
 
 Conventions: a skinned mesh with a Mixamo-style skeleton (Hips, Spine, Neck, Left/RightArm, ForeArm, Hand, UpLeg, Leg, Foot). Feet at y = 0, facing +Z, Left = +x. The arms are turned to hang straight down, and the height is set with `--height` (default 1.8 m).
 
+## Converted models and the grab
+
+`tools/convert_glb.py` also keeps the finger joints of a Mixamo-style skeleton (three per finger, both hands), so a model with hands gets a Grab slider in custom mode. Models without finger joints (the Nexus crew) ignore it.
+
 ## Limb editing
 
 The custom-mesh sliders work on regions of the body: head, neck, chest, waist, shoulders, hips, upper arms, forearms, hands, thighs, shins and feet. The neck, head, chest, shoulders, hands and feet are placed from the rest joints (`regions()` in `src/limbs.js`), so they are approximate; the others follow the bones.
