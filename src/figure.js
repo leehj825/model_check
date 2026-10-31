@@ -44,19 +44,19 @@ export const PRESETS = {
     colours: { body: 0x3e6068, legs: 0x36494e, skin: 0xd8b498, shoes: 0x1e2224, head: 0xb09a7c },
   },
   vending: {
-    label: 'Player (Vending Machine Tycoon)', limb: 'box', body: 'box', head: 'box', hands: 'box', taper: {},
+    label: 'Player (Vending Machine Tycoon)', builder: 'vending', limb: 'box', body: 'box', head: 'box', hands: 'box', taper: {},
     dims: { ankle: 0.05, shin: 0.3, thigh: 0.35, pelvisDrop: 0, pelvisHalf: 0.13, waist: 0.37, chest: 0.13, neck: 0.08, shoulderHalf: 0.36, upper: 0.32, fore: 0.3, headR: 0.29, handR: 0.075, footLen: 0.3, footW: 0.26, footH: 0.1 },
     radius: { pelvis: 0.26, torso: 0.27, chestX: 0.27, chestZ: 0.15, neck: 0.1, shoulder: 0.075, upperArm: 0.075, forearm: 0.075, thigh: 0.13, shin: 0.13 },
     colours: { body: 0xffca28, legs: 0x4b4036, skin: 0xe2b88e, shoes: 0x2e241c, head: 0x3e2723 },
   },
   leader: {
-    label: 'Leader (Nightfall Settlement)', limb: 'round', body: 'round', head: 'sphere', hands: 'sphere', taper: { thigh: 0.74, shin: 0.72, upperArm: 0.85, forearm: 0.8 },
+    label: 'Leader (Nightfall Settlement)', builder: 'leader', limb: 'round', body: 'round', head: 'sphere', hands: 'sphere', taper: { thigh: 0.74, shin: 0.72, upperArm: 0.85, forearm: 0.8 },
     dims: { ankle: 0.11, shin: 0.44, thigh: 0.46, pelvisDrop: 0.08, pelvisHalf: 0.145, waist: 0.06, chest: 0.4, neck: 0.1, shoulderHalf: 0.21, upper: 0.27, fore: 0.2, headR: 0.103, handR: 0.055 },
     radius: { pelvis: 0.13, torso: 0.16, chestX: 0.17, chestZ: 0.12, neck: 0.06, shoulder: 0.067, upperArm: 0.066, forearm: 0.054, thigh: 0.134, shin: 0.093 },
     colours: { body: 0x8fa0bb, legs: 0x3a2a22, skin: 0xe7ae88, shoes: 0x5d6b80, head: 0x5a2d1e },
   },
   deepward: {
-    label: 'Player (Deepward)', limb: 'round', body: 'round', head: 'sphere', hands: 'sphere', taper: { thigh: 0.8, shin: 0.83 },
+    label: 'Player (Deepward)', builder: 'deepward', limb: 'round', body: 'round', head: 'sphere', hands: 'sphere', taper: { thigh: 0.8, shin: 0.83 },
     dims: { ankle: 0.06, shin: 0.4, thigh: 0.42, pelvisDrop: 0.05, pelvisHalf: 0.1, waist: 0.05, chest: 0.28, neck: 0.1, footLen: 0.25, footW: 0.11, footH: 0.08, handR: 0.05 },
     radius: { pelvis: 0.12, torso: 0.15, chestX: 0.15, chestZ: 0.11, neck: 0.05, shoulder: 0.055, upperArm: 0.055, forearm: 0.045, thigh: 0.085, shin: 0.07 },
     colours: { body: 0x2f4a6b, legs: 0x3a3028, skin: 0xe2a982, shoes: 0x2b1d14, head: 0x3a2a22 },

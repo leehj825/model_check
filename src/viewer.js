@@ -190,6 +190,7 @@ function renderClips() {
 // The size sliders for the current mode. Each one writes into the edits (mesh) or the factors (figure) and updates the body.
 function renderSliders() {
   const box = $('sliders'); box.textContent = '';
+  const fixed = state.mode === 'figure' && PRESETS[state.preset].builder && !BUILDERS[PRESETS[state.preset].builder].supports.head && Object.keys(BUILDERS[PRESETS[state.preset].builder].supports).length === 0;
   const sup = state.mode === 'figure' && PRESETS[state.preset].builder ? BUILDERS[PRESETS[state.preset].builder].supports : null;
   const list = (state.mode === 'mesh' ? MESH_PARTS : PARTS).filter(p => !sup || sup[p.id]);
   const keysOf = p => ['length', 'width', 'depth', 'height'].filter(k => p[k] && (!sup || sup[p.id].includes(k)));
@@ -219,6 +220,7 @@ function renderSliders() {
   }
   const reset = document.createElement('button'); reset.type = 'button'; reset.className = 'reset'; reset.textContent = 'Reset sizes';
   reset.addEventListener('click', () => { if (state.mode === 'mesh') { state.edits = {}; applyMeshEdits(); } else { state.figure = {}; rebuild(); } renderSliders(); });
+  if (fixed) { const n = document.createElement('p'); n.className = 'note'; n.textContent = 'This figure is the game\'s own code, so its sizes are fixed for now.'; box.append(n); }
   box.append(reset);
 }
 
