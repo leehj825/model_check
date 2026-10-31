@@ -36,27 +36,27 @@ export const PARTS = [
 // The presets. Each keeps the source's proportions where the source gives numbers, and its colours. Anything the source
 // does not give stays at the default. These are close approximations built from primitives, not exact copies.
 export const PRESETS = {
-  default: { label: 'Default', style: 'round' },
+  default: { label: 'Default', limb: 'round', body: 'round', head: 'sphere', hands: 'sphere', taper: {} },
   stranger: {
-    label: 'Stranger (Nexus)', style: 'round',
+    label: 'Stranger (Nexus)', builder: 'stranger', limb: 'square', body: 'box', head: 'box', hands: 'box', taper: { thigh: 0.85, shin: 0.8, upperArm: 0.85, forearm: 0.8 },
     dims: { ankle: 0, shin: 0.42, thigh: 0.42, pelvisDrop: 0, pelvisHalf: 0.1, waist: 0.1, chest: 0.5, neck: 0.1, shoulderHalf: 0.2, upper: 0.34, fore: 0.32, headR: 0.15, handR: 0.055, footLen: 0.31, footW: 0.17, footH: 0.09 },
     radius: { pelvis: 0.13, torso: 0.2, chestX: 0.2, chestZ: 0.14, neck: 0.06, shoulder: 0.07, upperArm: 0.06, forearm: 0.051, thigh: 0.075, shin: 0.064 },
     colours: { body: 0x3e6068, legs: 0x36494e, skin: 0xd8b498, shoes: 0x1e2224, head: 0xb09a7c },
   },
   vending: {
-    label: 'Player (Vending Machine Tycoon)', style: 'box',
+    label: 'Player (Vending Machine Tycoon)', builder: 'vending', limb: 'box', body: 'box', head: 'box', hands: 'box', taper: {},
     dims: { ankle: 0.05, shin: 0.3, thigh: 0.35, pelvisDrop: 0, pelvisHalf: 0.13, waist: 0.37, chest: 0.13, neck: 0.08, shoulderHalf: 0.36, upper: 0.32, fore: 0.3, headR: 0.29, handR: 0.075, footLen: 0.3, footW: 0.26, footH: 0.1 },
     radius: { pelvis: 0.26, torso: 0.27, chestX: 0.27, chestZ: 0.15, neck: 0.1, shoulder: 0.075, upperArm: 0.075, forearm: 0.075, thigh: 0.13, shin: 0.13 },
     colours: { body: 0xffca28, legs: 0x4b4036, skin: 0xe2b88e, shoes: 0x2e241c, head: 0x3e2723 },
   },
   leader: {
-    label: 'Leader (Nightfall Settlement)', style: 'round',
+    label: 'Leader (Nightfall Settlement)', builder: 'leader', limb: 'round', body: 'round', head: 'sphere', hands: 'sphere', taper: { thigh: 0.74, shin: 0.72, upperArm: 0.85, forearm: 0.8 },
     dims: { ankle: 0.11, shin: 0.44, thigh: 0.46, pelvisDrop: 0.08, pelvisHalf: 0.145, waist: 0.06, chest: 0.4, neck: 0.1, shoulderHalf: 0.21, upper: 0.27, fore: 0.2, headR: 0.103, handR: 0.055 },
     radius: { pelvis: 0.13, torso: 0.16, chestX: 0.17, chestZ: 0.12, neck: 0.06, shoulder: 0.067, upperArm: 0.066, forearm: 0.054, thigh: 0.134, shin: 0.093 },
     colours: { body: 0x8fa0bb, legs: 0x3a2a22, skin: 0xe7ae88, shoes: 0x5d6b80, head: 0x5a2d1e },
   },
   deepward: {
-    label: 'Player (Deepward)', style: 'round',
+    label: 'Player (Deepward)', builder: 'deepward', limb: 'round', body: 'round', head: 'sphere', hands: 'sphere', taper: { thigh: 0.8, shin: 0.83 },
     dims: { ankle: 0.06, shin: 0.4, thigh: 0.42, pelvisDrop: 0.05, pelvisHalf: 0.1, waist: 0.05, chest: 0.28, neck: 0.1, footLen: 0.25, footW: 0.11, footH: 0.08, handR: 0.05 },
     radius: { pelvis: 0.12, torso: 0.15, chestX: 0.15, chestZ: 0.11, neck: 0.05, shoulder: 0.055, upperArm: 0.055, forearm: 0.045, thigh: 0.085, shin: 0.07 },
     colours: { body: 0x2f4a6b, legs: 0x3a3028, skin: 0xe2a982, shoes: 0x2b1d14, head: 0x3a2a22 },
@@ -64,8 +64,28 @@ export const PRESETS = {
 };
 
 const Y = new THREE.Vector3(0, 1, 0), ZERO = new THREE.Vector3();
-// Unit primitives, shared by every figure: a cylinder of radius 1 and height 1 (centred), a sphere of radius 1, a cube of side 1
-const CYL = new THREE.CylinderGeometry(1, 1, 1, 14), SPH = new THREE.SphereGeometry(1, 16, 12), BOX = new THREE.BoxGeometry(1, 1, 1);
+// Unit primitives. A round part is a cylinder of radius 1 and height 1 (centred), a square part a four-sided one whose
+// flat faces sit at 1, a box part a cube of side 1, a sphere a sphere of radius 1. Parts are scaled to their size.
+const SPH = new THREE.SphereGeometry(1, 16, 12), BOX = new THREE.BoxGeometry(1, 1, 1);
+const CYL = new THREE.CylinderGeometry(1, 1, 1, 14);
+const SQUARE = new THREE.CylinderGeometry(1, 1, 1, 4).rotateY(Math.PI / 4).scale(Math.SQRT2, 1, Math.SQRT2);
+const taperCache = new Map();
+// A tapered tube: the near end (-y) has radius 1, the far end (+y) has radius `taper`. Cached per shape and taper.
+function tubeGeometry(shape, taper = 1) {
+  if (shape === 'box') return BOX;
+  const key = shape + ':' + taper.toFixed(3);
+  if (!taperCache.has(key)) {
+    const g = shape === 'square'
+      ? new THREE.CylinderGeometry(taper, 1, 1, 4).rotateY(Math.PI / 4).scale(Math.SQRT2, 1, Math.SQRT2)
+      : new THREE.CylinderGeometry(taper, 1, 1, 14);
+    taperCache.set(key, g);
+  }
+  return taperCache.get(key);
+}
+const sizedFor = (shape, mesh, rx, ry, rz) => {
+  if (shape === 'box') mesh.scale.set(2 * rx, 2 * ry, 2 * rz); else mesh.scale.set(rx, ry, rz);
+  return mesh;
+};
 
 // One set of materials per colour scheme (cached, so a rebuild reuses them)
 const materialCache = new Map();
@@ -80,14 +100,14 @@ function materialsFor(colours) {
   return materialCache.get(key);
 }
 
-// A segment from a to b (both in the frame of `parent`), with radius r (a half-size for box-style figures)
-function tube(parent, a, b, r, mat, box) {
+// A part from a to b (both in the frame of `parent`). rNear is its radius at a, taper the ratio of the radius at b to it.
+function tube(parent, a, b, rNear, mat, shape, taper = 1) {
   const d = b.clone().sub(a), len = d.length();
   if (len < 1e-6) return null;
-  const m = new THREE.Mesh(box ? BOX : CYL, mat);
+  const m = new THREE.Mesh(tubeGeometry(shape, taper), mat);
   m.position.copy(a).add(b).multiplyScalar(0.5);
-  m.quaternion.setFromUnitVectors(Y, d.normalize());
-  if (box) m.scale.set(2 * r, len, 2 * r); else m.scale.set(r, len, r);
+  m.quaternion.setFromUnitVectors(Y, d.normalize());     // local +y points from a to b, so the far end (b) is the tapered end
+  sizedFor(shape, m, rNear, len, rNear);
   parent.add(m);
   return m;
 }
@@ -95,7 +115,8 @@ function tube(parent, a, b, r, mat, box) {
 // Returns { root, hips, j, hipsRest, joints, headTop, tilt: null } - the same shape the viewer uses for a custom mesh
 export function buildFigure(factors = {}, preset = PRESETS.default) {
   const D = { ...DIMS, ...preset.dims }, R = { ...RADIUS, ...preset.radius }, C = { ...COLOURS, ...preset.colours };
-  const box = preset.style === 'box', M = materialsFor(C);
+  const limb = preset.limb || 'round', body = preset.body || 'round', hands = preset.hands || 'sphere', headShape = preset.head || 'sphere';
+  const taper = preset.taper || {}, M = materialsFor(C);
   const f = (id, k) => factors[id]?.[k] ?? 1;
   const ankle = D.ankle, shin = D.shin * f('shin', 'length'), thigh = D.thigh * f('thigh', 'length');
   const waist = D.waist * f('torso', 'length'), chest = D.chest * f('chest', 'length'), neck = D.neck * f('neck', 'length');
@@ -122,22 +143,23 @@ export function buildFigure(factors = {}, preset = PRESETS.default) {
     else { j[b].position.fromArray(joints[b]); root.add(j[b]); }
   }
   const r = (part) => R[part] * f(part, 'width');
+  const t = (part) => taper[part] ?? 1;
 
-  // The hips and the waist: the tube from a joint's parent to the joint, hung from the parent
-  const seg = (owner, rad, mat) => tube(j[PARENT[owner]], ZERO, j[owner].position, rad, mat, box);
-  seg('torso', r('torso'), M.body);
+  // The waist: from the hips up to the waist joint
+  tube(j.hips, ZERO, j.torso.position, r('torso'), M.body, body);
   for (const s of ['L', 'R']) {
-    seg('hip' + s, r('pelvis'), M.legs);
-    seg('knee' + s, r('thigh'), M.legs);
-    seg('ank' + s, r('shin'), M.legs);
-    seg('el' + s, r('upperArm'), M.body);
-    seg('wr' + s, r('forearm'), M.body);
-    // the shoulder: a bar from the neck base out to the shoulder joint, its thickness front to back is the shoulder width
-    tube(j.torso, new THREE.Vector3(0, chest, 0), j['sh' + s].position, r('shoulder'), M.body, box);
-    // hand: an ellipsoid (or cube) at the wrist, pointing down the hand
+    // the hip, thigh and shin (tapered), hung from the joint each starts at
+    tube(j.hips, ZERO, j['hip' + s].position, r('pelvis'), M.legs, limb);
+    tube(j['hip' + s], ZERO, j['knee' + s].position, r('thigh'), M.legs, limb, t('thigh'));
+    tube(j['knee' + s], ZERO, j['ank' + s].position, r('shin'), M.legs, limb, t('shin'));
+    // the arm: the upper arm and forearm (tapered), and the shoulder bar from the neck base out to the shoulder joint
+    tube(j.torso, new THREE.Vector3(0, chest, 0), j['sh' + s].position, r('shoulder'), M.body, limb);
+    tube(j['sh' + s], ZERO, j['el' + s].position, r('upperArm'), M.body, limb, t('upperArm'));
+    tube(j['el' + s], ZERO, j['wr' + s].position, r('forearm'), M.body, limb, t('forearm'));
+    // hand: a sphere (or a block) at the wrist, hanging down the hand
     const hw = D.handR * f('hand', 'width'), hl = D.handR * f('hand', 'length');
-    const hand = new THREE.Mesh(box ? BOX : SPH, M.skin);
-    if (box) hand.scale.set(2 * hw, 2 * hl, 2 * hw); else hand.scale.set(hw, hl, hw);
+    const hand = new THREE.Mesh(hands === 'box' ? BOX : SPH, M.skin);
+    sizedFor(hands, hand, hw, hl, hw);
     hand.position.set(0, -hl * 0.8, 0); j['wr' + s].add(hand);
     // foot: a block at the ankle pointing forward (+z)
     const fl = D.footLen * f('foot', 'length'), fw = D.footW * f('foot', 'width'), fh = D.footH * f('foot', 'height');
@@ -146,15 +168,15 @@ export function buildFigure(factors = {}, preset = PRESETS.default) {
 
   // the chest: from the waist up to the neck base, its width (side) and depth (front to back) set separately
   const cx = R.chestX * f('chest', 'width'), cz = R.chestZ * f('chest', 'depth');
-  const torsoBlock = new THREE.Mesh(box ? BOX : CYL, M.body);
-  if (box) torsoBlock.scale.set(2 * cx, chest, 2 * cz); else torsoBlock.scale.set(cx, chest, cz);
-  torsoBlock.position.set(0, chest / 2, 0); j.torso.add(torsoBlock);
+  const chestMesh = new THREE.Mesh(tubeGeometry(body), M.body);
+  sizedFor(body, chestMesh, cx, chest, cz);
+  chestMesh.position.set(0, chest / 2, 0); j.torso.add(chestMesh);
 
   // the neck: a short tube up from the neck base, and the head sits on top of it
-  tube(j.head, ZERO, new THREE.Vector3(0, neck, 0), R.neck * f('neck', 'width'), M.body, box);
+  tube(j.head, ZERO, new THREE.Vector3(0, neck, 0), R.neck * f('neck', 'width'), M.body, body);
   const hwid = D.headR * f('head', 'width'), hlen = D.headR * f('head', 'length');
-  const head = new THREE.Mesh(box ? BOX : SPH, M.head);
-  if (box) head.scale.set(2 * hwid, 2 * hlen, 2 * hwid); else head.scale.set(hwid, hlen, hwid);
+  const head = new THREE.Mesh(headShape === 'box' ? BOX : SPH, M.head);
+  sizedFor(headShape, head, hwid, hlen, hwid);
   head.position.set(0, neck + hlen, 0); j.head.add(head);
 
   const headTop = neckBase + neck + 2 * hlen;

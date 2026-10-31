@@ -16,6 +16,8 @@ src/limbs.js      resizes limbs: length along a segment, width across it, blende
 src/mocap.js      plays motion-capture clips on any rig (ported from Nexus js/mocap.js; needs three.js)
 src/figure.js     Mode 2: a figure built in code, sized by part (the sliders are listed in PARTS)
 src/viewer.js     the viewer page (both modes, clips, sizes)
+src/builders/     characters ported from the games' own code: stranger.js (Nexus), vending.js (Vending Machine Tycoon),
+                  nightfall.js (Nightfall Settlement leader), deepward.js (Deepward hero); index.js registers them
 index.html        the viewer page
 vendor/           three.js r128 (MIT, see LICENSE-three.txt), loaded as a global THREE
 tools/convert_glb.py   .glb -> data/characters/<name>.js (Mode 1 converter; uses numpy and Pillow)

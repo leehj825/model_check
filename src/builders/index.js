@@ -1,0 +1,34 @@
+// The ported builders: each is a character built by its game's own code (see the file for which game), with its sizes as
+// parameters. A builder returns a rig the viewer can pose: root, hips, j (the joints), hipsRest. finish() adds the rest joints
+// and the top of the head that the skeleton overlay and the layout use.
+import { BONES } from '../rig.js';
+import { buildStranger, strangerParams } from './stranger.js';
+import { buildVending } from './vending.js';
+import { buildDeepwardHero } from './deepward.js';
+import { buildLeader } from './nightfall.js';
+
+const THREE = globalThis.THREE;
+
+function finish(c) {
+  c.j.hips = c.hips;
+  c.root.updateMatrixWorld(true);
+  c.joints = {};
+  for (const b of BONES) { const v = new THREE.Vector3(); c.j[b].getWorldPosition(v); c.joints[b] = [v.x, v.y, v.z]; }
+  c.headTop = new THREE.Box3().setFromObject(c.root).max.y;
+  c.tilt = null;
+  c.kind = 'figure';
+  return c;
+}
+
+// The sizes each builder takes from the viewer's sliders: part -> the factors it uses
+const lookup = factors => (id, k) => factors[id]?.[k] ?? 1;
+export const BUILDERS = {
+  leader: { build: () => buildLeader(), supports: {} },
+  deepward: { build: () => buildDeepwardHero(), supports: {} },
+  vending: { build: factors => buildVending(factors), supports: { head: ['width', 'length'] } },
+  stranger: { build: factors => buildStranger(strangerParams(lookup(factors))), supports: { thigh: ['length', 'width'], shin: ['length'], chest: ['length'], shoulder: ['length'], pelvis: ['width'], upperArm: ['width'], head: ['width'] } },
+};
+
+export function buildBuilt(name, factors = {}) {
+  return finish(BUILDERS[name].build(factors));
+}
