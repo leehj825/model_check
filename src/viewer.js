@@ -1,13 +1,15 @@
 // The Model Check viewer. Two modes share one stage, one clip player and one set of size controls:
 //   Custom mesh: a baked Nexus character (src/models.js); limbs are resized by blending the skin (src/limbs.js).
 //   Built in code: a figure from primitives (src/figure.js); parts are resized by rebuilding the rest pose.
-import { BONES, PARENT, SEGMENTS } from './rig.js';
+import { BONES, PARENT, SEGMENTS, FINGER_BONES } from './rig.js';
 import { decode } from './models.js';
 import { editLimbs } from './limbs.js';
 import { compile, sample } from './mocap.js';
 import { buildFigure, PARTS, PRESETS } from './figure.js';
 import { BUILDERS, buildBuilt } from './builders/index.js';
 import crew from '../data/nexus/models.js';
+import knight from '../data/characters/medieval_knight.js';
+import man from '../data/characters/medieval_man.js';
 import anims from '../data/anims.js';
 import animsDeepward from '../data/anims_deepward.js';
 
@@ -25,8 +27,10 @@ function useClips(name) {
   CLIP_NAMES = Object.keys(CLIP_SETS[name]).sort();
   if (!CLIP_NAMES.includes(state.clip)) state.clip = CLIP_NAMES.includes('idle') ? 'idle' : CLIP_NAMES[0];
 }
-const KINDS = Object.keys(crew.meta);
-const NAMES = { ruen: 'Ruen', kyle: 'Kyle', yuna: 'Yuna', player: 'Jin', husk: 'Husk', brute: 'Husk Brute', loader: 'Loader Mech', enforcer: 'Enforcer', ceo: 'The CEO' };
+// The custom meshes: the Nexus crew, and the converted models (each in its own data file, from tools/convert_glb.py)
+const DATA = { ...Object.fromEntries(Object.keys(crew.meta).map(k => [k, crew])), medieval_knight: knight, medieval_man: man };
+const KINDS = Object.keys(DATA);
+const NAMES = { ruen: 'Ruen', kyle: 'Kyle', yuna: 'Yuna', player: 'Jin', husk: 'Husk', brute: 'Husk Brute', loader: 'Loader Mech', enforcer: 'Enforcer', ceo: 'The CEO', medieval_knight: 'Medieval knight', medieval_man: 'Medieval man' };
 // Custom-mesh sliders: one per body part. Parts with two sides apply to both (the torso, neck, head and chest have one).
 // linked: the length and the width move together (the hips: their overall width, with no length of their own).
 const MESH_PARTS = [
@@ -45,7 +49,7 @@ const MESH_PARTS = [
 ];
 const sides = id => (['torso', 'neck', 'head', 'chest'].includes(id) ? [id] : [id + 'L', id + 'R']);
 
-const state = { mode: 'mesh', kind: 'ruen', preset: 'default', clip: 'idle', t: 0, playing: true, speed: 1, loop: true, bones: false, wire: false, edits: {}, figure: {} };
+const state = { mode: 'mesh', kind: 'ruen', preset: 'default', grab: 0, clip: 'idle', t: 0, playing: true, speed: 1, loop: true, bones: false, wire: false, edits: {}, figure: {} };
 let rig = null, yaw = 0.5, pitch = 0.2, dist = 4.2;
 const target = new THREE.Vector3(0, 0.9, 0);
 
@@ -97,10 +101,10 @@ function meshMaterial(char) {
 }
 
 function buildMeshRig() {
-  const char = decode(crew, state.kind);
+  const char = decode(DATA[state.kind], state.kind), bones = char.bones;
   const root = new THREE.Group(), j = {};
-  for (const b of BONES) { j[b] = new THREE.Group(); j[b].name = b; }
-  for (const b of BONES) { if (PARENT[b]) j[PARENT[b]].add(j[b]); else root.add(j[b]); }
+  for (const b of bones) { j[b] = new THREE.Group(); j[b].name = b; }
+  for (const b of bones) { if (PARENT[b]) j[PARENT[b]].add(j[b]); else root.add(j[b]); }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(char.pos), 3));   // a copy: the edits write into it
   geo.setAttribute('normal', new THREE.BufferAttribute(char.nor, 3));
@@ -111,7 +115,7 @@ function buildMeshRig() {
   const mesh = new THREE.SkinnedMesh(geo, meshMaterial(char));
   mesh.frustumCulled = false;
   root.add(mesh);
-  return { kind: 'mesh', char, root, mesh, j, hips: j.hips, tilt: char.tilt, hipsRest: char.joints.hips[1], headTop: char.headTop, joints: char.joints };
+  return { kind: 'mesh', char, bones, root, mesh, j, hips: j.hips, tilt: char.tilt, hipsRest: char.joints.hips[1], headTop: char.headTop, joints: char.joints };
 }
 
 // Re-poses a custom mesh for the current limb edits: the vertices move, the bones move to the new joints, and the skin is rebound
@@ -119,13 +123,13 @@ function applyMeshEdits() {
   const { pos, joints } = editLimbs(rig.char, state.edits);
   const attr = rig.mesh.geometry.attributes.position;
   attr.array.set(pos); attr.needsUpdate = true;
-  for (const b of BONES) {
+  for (const b of rig.bones) {
     const p = PARENT[b];
     rig.j[b].position.fromArray(p ? joints[b].map((v, i) => v - joints[p][i]) : joints[b]);
     rig.j[b].quaternion.identity();
   }
   rig.root.updateMatrixWorld(true);
-  rig.mesh.bind(new THREE.Skeleton(BONES.map(b => rig.j[b])));
+  rig.mesh.bind(new THREE.Skeleton(rig.bones.map(b => rig.j[b])));
   rig.hipsRest = joints.hips[1];
 }
 
@@ -140,6 +144,7 @@ function rebuild() {
   scene.add(rig.root);
   if (rig.mesh) applyMeshEdits();
   makeOverlay();
+  $('poseHead').hidden = $('poseBox').hidden = !(rig.bones && rig.bones.some(b => FINGER_BONES.includes(b)));
   setWire(state.wire);
   updateOverlay();
 }
@@ -171,9 +176,23 @@ function pose(dt) {
     if (state.loop) state.t %= c.d;
     else state.t = Math.min(state.t, c.d);
   }
-  for (const b of BONES) rig.j[b].quaternion.identity();
+  for (const b of rig.bones || BONES) rig.j[b].quaternion.identity();
   sample(CLIPS, rig, state.clip, state.t);
   undoAPose(rig);
+  grabPose(rig);
+}
+
+// The grab: the fingers curl, the knuckles most. Only models with finger joints have them; others ignore it.
+const CURL = { thumb: [0.5, 0.6, 0.4], index: [1.2, 1.4, 0.9], middle: [1.25, 1.45, 0.95], ring: [1.2, 1.4, 0.9], pinky: [1.1, 1.3, 0.85] };
+const AXIS_X = new THREE.Vector3(1, 0, 0), grabQ = new THREE.Quaternion();
+function grabPose(r) {
+  if (!r.bones || state.grab <= 0) return;
+  for (const b of FINGER_BONES) {
+    if (!r.j[b]) continue;
+    const f = b.slice(0, -2), k = +b[b.length - 1];
+    const turn = state.grab * CURL[f][k - 1] * (b.endsWith('R2') || b.endsWith('R1') || b.endsWith('R3') ? -1 : 1);
+    r.j[b].quaternion.copy(grabQ.setFromAxisAngle(AXIS_X, turn));
+  }
 }
 
 // ------------------------------------------------------------------ panel
@@ -271,6 +290,7 @@ function wirePanel() {
   $('scrub').addEventListener('input', e => { state.playing = false; state.t = +e.target.value; updateInfo(); });
   $('bones').addEventListener('change', e => { state.bones = e.target.checked; if (overlay) overlay.visible = state.bones; });
   $('wire').addEventListener('change', e => setWire(e.target.checked));
+  $('grab').addEventListener('input', e => { state.grab = +e.target.value; });
 }
 
 // ------------------------------------------------------------------ camera and loop

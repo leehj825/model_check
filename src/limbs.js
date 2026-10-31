@@ -6,7 +6,7 @@
 // (regions() below: neck, head, chest, shoulders, hands, feet), which is placed from the rest joints.
 // With all factors at 1 the positions come back unchanged. Factors add up across parts, so a small edit on each of
 // two neighbouring parts blends smoothly.
-import { BONES, PARENT, SEGMENTS } from './rig.js';
+import { BONES, PARENT, SEGMENTS, fingersOf } from './rig.js';
 
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -16,7 +16,7 @@ const FADE = 0.25;   // how far past each end of a part its width still reaches,
 
 // The bones below a joint, the joint included
 const children = {};
-for (const b of BONES) if (PARENT[b]) (children[PARENT[b]] = children[PARENT[b]] || []).push(b);
+for (const b of Object.keys(PARENT)) (children[PARENT[b]] = children[PARENT[b]] || []).push(b);
 const below = b => [b, ...(children[b] || []).flatMap(below)];
 
 // The named regions of the body, placed from the rest joints. top = the height of the head (char.headTop).
@@ -33,7 +33,9 @@ function regions(char) {
   for (const s of ['L', 'R']) {
     const sh = R['sh' + s];
     out['shoulder' + s] = { origin: R.head, axis: unit(sub(sh, R.head)), L: Math.hypot(...sub(sh, R.head)), own: ['sh' + s], carry: ['sh' + s, 'el' + s, 'wr' + s] };
-    out['hand' + s] = { origin: R['wr' + s], axis: [0, -1, 0], L: 0.07 * top, own: ['wr' + s], carry: [] };
+    // the hand carries its fingers (when the model has them), and they are its skin as well
+    const fingers = fingersOf(s).filter(b => R[b]);
+    out['hand' + s] = { origin: R['wr' + s], axis: [0, -1, 0], L: 0.07 * top, own: ['wr' + s, ...fingers], carry: fingers };
     out['foot' + s] = { origin: R['ank' + s], axis: [0, 0, 1], L: 0.14 * top, own: ['ank' + s], carry: [] };
   }
   return out;
@@ -80,12 +82,12 @@ export function makeMover(char, edits = {}) {
 
 // Returns { pos (Float32Array, nv*3), joints ({ bone: [x, y, z] }) } for the edited character (skinned, see makeMover).
 export function editLimbs(char, edits = {}) {
-  const rest = char.joints, move = makeMover(char, edits);
+  const rest = char.joints, move = makeMover(char, edits), bones = char.bones || BONES;
   const pos = new Float32Array(char.nv * 3);
   for (let v = 0; v < char.nv; v++) {
     const p = [char.pos[v * 3], char.pos[v * 3 + 1], char.pos[v * 3 + 2]];
     const wt = {};                                                                    // the weight of this vertex on each bone
-    for (let k = 0; k < 4; k++) { const w = char.skinWeight[v * 4 + k]; if (w > 0) { const b = BONES[char.skinIndex[v * 4 + k]]; wt[b] = (wt[b] || 0) + w; } }
+    for (let k = 0; k < 4; k++) { const w = char.skinWeight[v * 4 + k]; if (w > 0) { const b = bones[char.skinIndex[v * 4 + k]]; wt[b] = (wt[b] || 0) + w; } }
     const w = set => { let s = 0; for (const b of set) s += wt[b] || 0; return Math.min(1, s); };
     const q = move(p, w);
     pos[v * 3] = q[0]; pos[v * 3 + 1] = q[1]; pos[v * 3 + 2] = q[2];
@@ -93,6 +95,6 @@ export function editLimbs(char, edits = {}) {
 
   // the joints move the same way: each one is a point that belongs to itself
   const joints = {};
-  for (const b of BONES) joints[b] = move(rest[b], set => (set.has(b) ? 1 : 0));
+  for (const b of Object.keys(rest)) joints[b] = move(rest[b], set => (set.has(b) ? 1 : 0));
   return { pos, joints };
 }

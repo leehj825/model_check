@@ -18,12 +18,30 @@ import numpy as np
 from PIL import Image
 
 BONES = ['hips', 'torso', 'head', 'hipL', 'kneeL', 'ankL', 'hipR', 'kneeR', 'ankR', 'shL', 'elL', 'wrL', 'shR', 'elR', 'wrR']
+# The finger joints (three per finger, the fingertip joints go into the third): thumbL1..pinkyR3. A model with hands in its
+# skeleton gets these after the 15 bones; a model without them gets just the 15.
+FINGERS = ['thumb', 'index', 'middle', 'ring', 'pinky']
+FINGER_BONES = [f + s + str(k) for s in 'LR' for f in FINGERS for k in (1, 2, 3)]
 # Nexus joint -> the Mixamo joint whose position it takes (the joint is the start of its segment)
 JOINT_SOURCE = {'hips': 'Hips', 'torso': 'Spine', 'head': 'Neck',
                 'hipL': 'LeftUpLeg', 'kneeL': 'LeftLeg', 'ankL': 'LeftFoot', 'shL': 'LeftArm', 'elL': 'LeftForeArm', 'wrL': 'LeftHand',
                 'hipR': 'RightUpLeg', 'kneeR': 'RightLeg', 'ankR': 'RightFoot', 'shR': 'RightArm', 'elR': 'RightForeArm', 'wrR': 'RightHand'}
+# Mixamo name of a finger joint (without the 'mixamorig:' prefix) for a finger bone like 'indexL2'
+def finger_source(bone):
+    f, k, side = bone[:-2], int(bone[-1]), bone[-2]
+    return ('Left' if side == 'L' else 'Right') + 'Hand' + f.capitalize() + str(k)
+
 CT = {5120: np.int8, 5121: np.uint8, 5122: np.int16, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}
 NN = {'SCALAR': 1, 'VEC2': 2, 'VEC3': 3, 'VEC4': 4, 'MAT4': 16}
+
+
+def finger_of(n):
+    """(finger, k) for a Mixamo finger joint name without its side, e.g. 'HandIndex2' -> ('index', 2); None for anything else."""
+    for f in FINGERS:
+        if n.startswith('Hand' + f.capitalize()):
+            rest = n[len('Hand' + f.capitalize()):]
+            if rest[:1].isdigit(): return f, min(int(rest[0]), 3)
+    return None
 
 
 def bone_of(name):
@@ -32,6 +50,8 @@ def bone_of(name):
     side = 'L' if n.startswith('Left') else 'R' if n.startswith('Right') else ''
     if side:
         n = n[len('Left'):] if side == 'L' else n[len('Right'):]
+    fk = finger_of('Hand' + n[4:]) if n.startswith('Hand') and n != 'Hand' else None
+    if fk: return fk[0] + side + str(fk[1])
     if n == 'Hips': return 'hips'
     if n.startswith('Spine') or n == 'Shoulder': return 'torso'
     if n in ('Neck', 'Head', 'HeadTop_End'): return 'head'
@@ -103,34 +123,40 @@ def main():
     args = ap.parse_args()
 
     g = read_glb(args.glb)
+    # the 15 bones, plus the finger bones when the skeleton has the hand joints
+    side_free = lambda n: n.replace('mixamorig:', '').replace('Left', '', 1).replace('Right', '', 1)
+    ALL = BONES + FINGER_BONES if any(finger_of(side_free(n)) for n in g['jpos']) else BONES
     pos, nor, uv, idx, ji, jw = g['pos'], g['nor'], g['uv'], g['idx'], g['ji'], g['jw']
     if len(pos) > 65535: sys.exit(f'{len(pos)} vertices: over the 65535 the 16-bit index can hold')
     unknown = sorted(n for n in g['jpos'] if bone_of(n) is None)
     if unknown: print('joints with no bone (their weights are dropped):', ', '.join(unknown))
 
     # --- merge the 4 influences into the 15 bones (sum the weights of joints that share a bone; keep the largest 4)
-    gb = np.array([[BONES.index(g['jmap'][k]) if g['jmap'][k] else -1 for k in row] for row in ji])
+    gb = np.array([[ALL.index(g['jmap'][k]) if g['jmap'][k] else -1 for k in row] for row in ji])
     si = np.zeros((len(pos), 4), np.int64); sw = np.zeros((len(pos), 4))
     for v in range(len(pos)):
         acc = {}
         for k in range(4):
             if gb[v, k] >= 0 and jw[v, k] > 0: acc[gb[v, k]] = acc.get(gb[v, k], 0) + jw[v, k]
-        if not acc: acc = {BONES.index('hips'): 1.0}
+        if not acc: acc = {ALL.index('hips'): 1.0}
         for k, (b, w) in enumerate(sorted(acc.items(), key=lambda e: -e[1])[:4]): si[v, k] = b; sw[v, k] = w
     sw /= np.maximum(sw.sum(1, keepdims=True), 1e-9)
 
     # --- joints: rest positions from the bind pose, and the arms swung down about the shoulders
     J = {b: np.array(g['jpos'][JOINT_SOURCE[b]]) for b in BONES}
+    for b in FINGER_BONES:
+        if b in ALL and finger_source(b) in g['jpos']: J[b] = np.array(g['jpos'][finger_source(b)])
     for side in 'LR':                                     # turn each arm about its shoulder until it hangs straight down
         S = J['sh' + side]; v = J['wr' + side] - S
         a = -np.pi / 2 - np.arctan2(v[1], v[0]); a = (a + np.pi) % (2 * np.pi) - np.pi   # the shorter turn
-        wa = np.zeros(len(pos)); bi = [BONES.index(b) for b in ('sh' + side, 'el' + side, 'wr' + side)]
+        arm = ['sh' + side, 'el' + side, 'wr' + side] + [b for b in FINGER_BONES if b[-2] == side]
+        wa = np.zeros(len(pos)); bi = [ALL.index(b) for b in arm if b in ALL]
         for k in range(4): wa += np.where(np.isin(si[:, k], bi), sw[:, k], 0)
         turned = np.array([rot_about(p, S, a) for p in pos])
         pos = pos + wa[:, None] * (turned - pos)
         cn = np.array([[np.cos(a) * n[0] - np.sin(a) * n[1], np.sin(a) * n[0] + np.cos(a) * n[1], n[2]] for n in nor])
         nor = nor + wa[:, None] * (cn - nor)
-        for b in ('el' + side, 'wr' + side): J[b] = rot_about(J[b], S, a)
+        for b in [x for x in arm[1:] if x in J]: J[b] = rot_about(J[b], S, a)
     # --- centre on the hips, feet at y = 0, scale to the height
     ymin = pos[:, 1].min(); s = args.height / (pos[:, 1].max() - ymin)
     centre = np.array([J['hips'][0], 0, J['hips'][2]])
@@ -155,11 +181,11 @@ def main():
     base_b, emis_b = jpeg(g['base'], args.tex), jpeg(g['emis'], args.tex)
 
     meta = {'headTop': round(headtop, 4), 'nv': len(pos), 'nt': len(tq), 'pmin': [round(float(v), 6) for v in pmin],
-            'prange': [round(float(v), 6) for v in prange], 'joints': {b: [round(float(v), 4) for v in J[b]] for b in BONES},
+            'prange': [round(float(v), 6) for v in prange], 'joints': {b: [round(float(v), 4) for v in J[b]] for b in ALL},
             'tilt': {'L': [0, 0, 0], 'R': [0, 0, 0]}, 'offset': 0, 'lens': lens,
             'base': 'data:image/jpeg;base64,' + base64.b64encode(base_b).decode(),
             'emissive': 'data:image/jpeg;base64,' + base64.b64encode(emis_b).decode()}
-    out = {'meta': {args.name: meta}, 'bones': BONES, 'bin': base64.b64encode(raw).decode()}
+    out = {'meta': {args.name: meta}, 'bones': ALL, 'bin': base64.b64encode(raw).decode()}
     os.makedirs(args.out, exist_ok=True)
     path = os.path.join(args.out, args.name + '.js')
     with open(path, 'w') as f:
