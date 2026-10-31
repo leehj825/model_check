@@ -936,10 +936,14 @@ export function buildLeader() {
   const c = buildStickman(0x7a4a28, { kind: 'player', model: false });
   const bones = {};
   c.root.traverse(o => { if (o.isBone) bones[o.name] = o; });
+  // The clips assume the Left side is at +x. The stick-man's own 'L' bones can sit at -x, so the sides follow where they are.
+  c.root.updateMatrixWorld(true);
+  const flip = bones.shoulderL.getWorldPosition(new THREE.Vector3()).x < 0;
+  const side = (n) => (flip ? bones[n.replace(/L$/, 'R')] : bones[n]);
   const j = {
     hips: bones.hips, torso: bones.spine, head: bones.head,
-    shL: bones.shoulderL, shR: bones.shoulderR, elL: bones.elbowL, elR: bones.elbowR,
-    wrL: bones.handL, wrR: bones.handR, hipL: bones.hipL, hipR: bones.hipR, kneeL: bones.kneeL, kneeR: bones.kneeR,
+    shL: side('shoulderL'), shR: side('shoulderR'), elL: side('elbowL'), elR: side('elbowR'),
+    wrL: side('handL'), wrR: side('handR'), hipL: side('hipL'), hipR: side('hipR'), kneeL: side('kneeL'), kneeR: side('kneeR'),
   };
   for (const s of ['L', 'R']) { const a = new THREE.Group(); a.position.set(0, -0.45, 0); j['knee' + s].add(a); j['ank' + s] = a; }
   return { root: c.root, hips: bones.hips, j, hipsRest: 0.9 };

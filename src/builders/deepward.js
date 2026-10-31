@@ -1,6 +1,9 @@
 // Ported from Deepward js/rig.js (the whole Rig module: the hero, enemies and gear builders, unchanged apart from the game
 // config guard and the THREE global). Only build() is used here, for the hero. The animation code in the module is not used.
 const THREE = globalThis.THREE;   // three.js is loaded as a global (vendor/three.min.js) in the viewer
+// The game's clip library is in data/anims_deepward.js and the viewer poses the rig. The game builds the shield for a rig that
+// has motion capture (it rides on the left elbow), so this stands in for the game's Mocap global, which the build only tests for.
+const Mocap = { clips: {} };
 // Deepward - characters built entirely in code: a joint hierarchy of Groups dressed with primitive meshes,
 // weapons and shields as child meshes, and procedural poses (no model or animation files).
 // Conventions: feet at y=0, facing +Z, right hand on -X. Shoulders and hips use Euler order YXZ:
