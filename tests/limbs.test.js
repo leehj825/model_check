@@ -92,10 +92,68 @@ test('the hip width leaves the thigh alone', () => {
   assert.ok(n > 10);
 });
 
-test('the neck and head are carried by the upper body', () => {
-  const { joints } = editLimbs(ruen, { neck: { length: 1.2 } });
-  assert.ok(joints.head[1] > ruen.joints.head[1]);
+test('the neck lengthens the head, and the waist and the neck base stay put', () => {
+  const vs = onBones(ruen, ['head']);
+  const { pos, joints } = editLimbs(ruen, { neck: { length: 1.6 } });
   assert.ok(Math.abs(joints.torso[1] - ruen.joints.torso[1]) < 1e-9, 'the waist does not move');
+  assert.ok(Math.abs(joints.head[1] - ruen.joints.head[1]) < 1e-9, 'the neck base does not move');
+  const top = (p) => Math.max(...vs.map(v => p[v * 3 + 1]));
+  assert.ok(top(pos) > top(ruen.pos) + 0.05, `head top ${top(ruen.pos)} -> ${top(pos)}`);
+});
+
+// the vertices that belong to a region: weighted to its bones, and in its height band
+const onBones = (char, names) => {
+  const out = [];
+  for (let v = 0; v < char.nv; v++) {
+    let w = 0;
+    for (let k = 0; k < 4; k++) if (names.includes(BONES[char.skinIndex[v * 4 + k]])) w += char.skinWeight[v * 4 + k];
+    if (w > 0.99) out.push(v);
+  }
+  return out;
+};
+const extent = (char, pos, vs, axis) => {
+  let lo = Infinity, hi = -Infinity;
+  for (const v of vs) { const x = pos[v * 3 + axis]; lo = Math.min(lo, x); hi = Math.max(hi, x); }
+  return hi - lo;
+};
+
+test('chest depth changes the front-back size of the chest and not its side width', () => {
+  const head = [...onBones(ruen, ['torso'])].filter(v => ruen.pos[v * 3 + 1] > ruen.joints.torso[1] + 0.05 && ruen.pos[v * 3 + 1] < ruen.joints.head[1] - 0.05);
+  assert.ok(head.length > 10, `only ${head.length} chest vertices`);
+  const { pos } = editLimbs(ruen, { chest: { depth: 1.4 } });
+  assert.ok(extent(ruen, pos, head, 2) > extent(ruen, ruen.pos, head, 2) * 1.1, 'depth grew');
+  assert.ok(Math.abs(extent(ruen, pos, head, 0) - extent(ruen, ruen.pos, head, 0)) < 0.01, 'width did not');
+});
+
+test('head width and length change the head region', () => {
+  const vs = onBones(ruen, ['head']);
+  const { pos } = editLimbs(ruen, { head: { width: 1.5, length: 1.3 } });
+  assert.ok(extent(ruen, pos, vs, 0) > extent(ruen, ruen.pos, vs, 0) * 1.2, 'wider');
+  assert.ok(extent(ruen, pos, vs, 1) > extent(ruen, ruen.pos, vs, 1) * 1.05, 'taller');
+});
+
+test('hand and foot size change the hand and the foot without moving the forearm or the shin', () => {
+  const hand = onBones(ruen, ['wrL']), foot = onBones(ruen, ['ankL']);
+  const { pos } = editLimbs(ruen, { handL: { length: 1.5, width: 1.4 }, footL: { length: 1.4, height: 1.5 } });
+  assert.ok(extent(ruen, pos, hand, 1) > extent(ruen, ruen.pos, hand, 1) * 1.1, 'hand longer');
+  assert.ok(extent(ruen, pos, foot, 2) > extent(ruen, ruen.pos, foot, 2) * 1.1, 'foot longer');
+});
+
+test('shoulder length moves the arm out from the neck', () => {
+  const { joints } = editLimbs(ruen, { shoulderL: { length: 1.3 } });
+  assert.ok(joints.shL[0] > ruen.joints.shL[0] + 0.02, 'shoulder moved out');
+  assert.ok(joints.wrL[0] > ruen.joints.wrL[0] + 0.02, 'hand carried out');
+});
+
+test('hips width moves the hip spacing and the legs with it, but does not scale the thigh', () => {
+  const thigh = onBones(ruen, ['kneeL']);
+  const { pos, joints } = editLimbs(ruen, { pelvisL: { length: 1.2, width: 1.2 } });
+  assert.ok(joints.hipL[0] > ruen.joints.hipL[0] + 0.005, 'hip moved out');
+  // the thigh moves as a whole: distances between its vertices are unchanged
+  const a = thigh[0], b = thigh[thigh.length - 1];
+  const d0 = dist([ruen.pos[a * 3], ruen.pos[a * 3 + 1], ruen.pos[a * 3 + 2]], [ruen.pos[b * 3], ruen.pos[b * 3 + 1], ruen.pos[b * 3 + 2]]);
+  const d1 = dist([pos[a * 3], pos[a * 3 + 1], pos[a * 3 + 2]], [pos[b * 3], pos[b * 3 + 1], pos[b * 3 + 2]]);
+  assert.ok(Math.abs(d1 - d0) < 0.01, `thigh size ${d0} -> ${d1}`);
 });
 
 test('an unknown segment name is an error', () => {

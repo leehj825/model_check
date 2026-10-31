@@ -1,45 +1,73 @@
-// Resizes the limbs of a skinned character. A segment (see SEGMENTS in rig.js) runs from its parent joint p to its joint c.
-//   length: stretches the segment along its own axis, and carries everything beyond c (the child joints and their skin) with it;
-//   width:  scales the skin across the segment's axis, only where the skin belongs to p or c, and fades out past either end.
-// The skin on the segment itself is what moves; the skin of other limbs and of the torso is left alone, so the hip width
-// does not touch the thigh, and the forearm does not touch the hand except to move it.
-// With all factors at 1 the positions come back unchanged.
+// Resizes a skinned character. A part is a region: a start point, a direction and a rest length, with the skin on it.
+//   length: stretches the part along its direction, and carries the parts and skin beyond its far end with it;
+//   width / depth / height: scale the skin across the direction (x = side, z = front-back, y = up-down). The skin of the part
+//   scales; the skin of other parts does not. Each change fades out just past both ends of the part.
+// Parts are either a bone segment (SEGMENTS in rig.js, from a joint to its child joint) or a named region of the body
+// (regions() below: neck, head, chest, shoulders, hands, feet), which is placed from the rest joints.
+// With all factors at 1 the positions come back unchanged. Factors add up across parts, so a small edit on each of
+// two neighbouring parts blends smoothly.
 import { BONES, PARENT, SEGMENTS } from './rig.js';
 
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const unit = a => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
 const clamp01 = t => Math.max(0, Math.min(1, t));
-const FADE = 0.25;   // how far past each end of a segment its width still reaches, as a share of its length
+const FADE = 0.25;   // how far past each end of a part its width still reaches, as a share of its length
 
 // The bones below a joint, the joint included
 const children = {};
 for (const b of BONES) if (PARENT[b]) (children[PARENT[b]] = children[PARENT[b]] || []).push(b);
 const below = b => [b, ...(children[b] || []).flatMap(below)];
 
-// edits: { thighL: { length: 1.1, width: 0.9 }, upperArmR: { length: 0.95 }, ... } (names from SEGMENTS; missing factors are 1)
+// The named regions of the body, placed from the rest joints. top = the height of the head (char.headTop).
+// own: the bones whose skin is the part; carry: the bones that move with its far end.
+function regions(char) {
+  const R = char.joints, top = char.headTop;
+  const neckL = 0.25 * (top - R.head[1]);                 // the neck: the lower quarter of the head region
+  const out = {
+    neck: { origin: R.head, axis: [0, 1, 0], L: neckL, own: ['head'], carry: ['head'] },
+    head: { origin: [R.head[0], R.head[1] + neckL, R.head[2]], axis: [0, 1, 0], L: top - R.head[1] - neckL, own: ['head'], carry: [] },
+    chest: { origin: R.torso, axis: [0, 1, 0], L: R.head[1] - R.torso[1], own: ['torso', 'head'], carry: ['head'] },
+  };
+  for (const s of ['L', 'R']) {
+    const sh = R['sh' + s];
+    out['shoulder' + s] = { origin: R.head, axis: unit(sub(sh, R.head)), L: Math.hypot(...sub(sh, R.head)), own: ['sh' + s], carry: ['sh' + s, 'el' + s, 'wr' + s] };
+    out['hand' + s] = { origin: R['wr' + s], axis: [0, -1, 0], L: 0.07 * top, own: ['wr' + s], carry: [] };
+    out['foot' + s] = { origin: R['ank' + s], axis: [0, 0, 1], L: 0.14 * top, own: ['ank' + s], carry: [] };
+  }
+  return out;
+}
+
+// edits: { neck: { length, width }, chest: { width, depth }, foot: { length, width, height }, thighL: { length }, ... }
+// Names are the regions above or the SEGMENTS in rig.js. A missing factor is 1; depth and height default to width.
 // Returns { pos (Float32Array, nv*3), joints ({ bone: [x, y, z] }) } for the edited character.
 export function editLimbs(char, edits = {}) {
-  const rest = char.joints;
-  const segs = Object.entries(edits).map(([name, f]) => {
-    const c = SEGMENTS[name];
-    if (!c) throw new Error(`unknown segment "${name}"`);
-    const p = PARENT[c], d = sub(rest[c], rest[p]), L = Math.hypot(d[0], d[1], d[2]);
-    return { c, p, a: unit(d), L, len: f.length ?? 1, wid: f.width ?? 1, carry: new Set(below(c).concat(p)), own: new Set([p, c]) };
+  const rest = char.joints, regs = regions(char);
+  const parts = Object.entries(edits).map(([name, f]) => {
+    let o, a, L, own, carry;
+    if (regs[name]) ({ origin: o, axis: a, L, own, carry } = regs[name]);
+    else if (SEGMENTS[name]) {
+      const c = SEGMENTS[name], p = PARENT[c], d = sub(rest[c], rest[p]);
+      o = rest[p]; a = unit(d); L = Math.hypot(d[0], d[1], d[2]); own = [p, c]; carry = below(c).concat(p);
+    } else throw new Error(`unknown segment "${name}"`);
+    const Wx = f.width ?? 1, Wz = f.depth ?? Wx, Wy = f.height ?? Wx;
+    const reach = new Set([...own, ...carry]);                 // the skin that stretches with the part: its own, and what it carries
+    return { o, a, L, own: new Set(own), carry: new Set(carry), reach, len: f.length ?? 1, Wx, Wy, Wz };
   });
 
-  // Moves one point (a vertex or a joint) by the segments. w(set) says how much the point belongs to a set of bones.
+  // Moves one point (a vertex or a joint) by the parts. w(set) says how much the point belongs to a set of bones.
   const move = (point, w) => {
     const out = point.slice();
-    for (const s of segs) {
-      const rel = sub(point, rest[s.p]), t = dot(rel, s.a) / s.L;
-      const along = (s.len - 1) * s.L * clamp01(t);                                  // 0 at the parent, full past the far joint
-      const across = s.wid - 1;
-      const fade = t < 0 ? 1 + t / FADE : t > 1 ? 1 - (t - 1) / FADE : 1;             // 1 across the segment, falling to 0 at both ends
+    for (const s of parts) {
+      const rel = sub(point, s.o), t = dot(rel, s.a) / s.L;
+      const along = (s.len - 1) * s.L * clamp01(t);                                   // 0 at the near end, full past the far end
+      const fade = t < 0 ? 1 + t / FADE : t > 1 ? 1 - (t - 1) / FADE : 1;
       const k = clamp01(fade);
-      const perp = [rel[0] - s.a[0] * dot(rel, s.a), rel[1] - s.a[1] * dot(rel, s.a), rel[2] - s.a[2] * dot(rel, s.a)];
-      const mc = w(s.carry), mo = w(s.own);
-      for (let i = 0; i < 3; i++) out[i] += s.a[i] * along * mc + perp[i] * across * k * mo;
+      const across = dot(rel, s.a);
+      const perp = [rel[0] - s.a[0] * across, rel[1] - s.a[1] * across, rel[2] - s.a[2] * across];
+      const scaled = [perp[0] * s.Wx, perp[1] * s.Wy, perp[2] * s.Wz];
+      const mc = w(s.reach), mo = w(s.own);
+      for (let i = 0; i < 3; i++) out[i] += s.a[i] * along * mc + (scaled[i] - perp[i]) * k * mo;
     }
     return out;
   };

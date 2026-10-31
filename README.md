@@ -34,6 +34,9 @@ Conventions: a skinned mesh with a Mixamo-style skeleton (Hips, Spine, Neck, Lef
 
 ## Limb editing
 
+The custom-mesh sliders work on regions of the body: head, neck, chest, waist, shoulders, hips, upper arms, forearms, hands, thighs, shins and feet. The neck, head, chest, shoulders, hands and feet are placed from the rest joints (`regions()` in `src/limbs.js`), so they are approximate; the others follow the bones.
+
+
 ```js
 import { decode, editLimbs } from './src/index.js';
 const char = decode(data, 'ruen');
@@ -55,7 +58,7 @@ python3 -m http.server 8080
 ```
 
 - **Custom mesh**: pick a Nexus crew member, play clips, and resize the body parts. The sizes blend the skin, so large changes stretch the mesh.
-- **Built in code**: a figure from primitives (`src/figure.js`). Each size slider rebuilds the body, so it never stretches. The same clips play on it.
+- **Built in code**: a figure from primitives (`src/figure.js`). Each size slider rebuilds the body, so it never stretches. The same clips play on it. Presets give the figure the proportions and colours of four characters from other projects: the Nexus Stranger, the Vending Machine Tycoon player, the Nightfall Settlement leader and the Deepward player. They are close approximations built from primitives, not exact copies.
 
 ## Tests
 

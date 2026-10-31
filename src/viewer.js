@@ -5,7 +5,7 @@ import { BONES, PARENT, SEGMENTS } from './rig.js';
 import { decode } from './models.js';
 import { editLimbs } from './limbs.js';
 import { compile, sample } from './mocap.js';
-import { buildFigure, PARTS } from './figure.js';
+import { buildFigure, PARTS, PRESETS } from './figure.js';
 import crew from '../data/nexus/models.js';
 import anims from '../data/anims.js';
 
@@ -16,20 +16,25 @@ const CLIPS = compile(anims);
 const CLIP_NAMES = Object.keys(anims).sort();
 const KINDS = Object.keys(crew.meta);
 const NAMES = { ruen: 'Ruen', kyle: 'Kyle', yuna: 'Yuna', player: 'Jin', husk: 'Husk', brute: 'Husk Brute', loader: 'Loader Mech', enforcer: 'Enforcer', ceo: 'The CEO' };
-// Custom-mesh sliders: one per body part, applied to both sides (the torso and neck have no side)
+// Custom-mesh sliders: one per body part. Parts with two sides apply to both (the torso, neck, head and chest have one).
+// linked: the length and the width move together (the hips: their overall width, with no length of their own).
 const MESH_PARTS = [
-  { id: 'neck', label: 'Chest & neck', length: [0.7, 1.3], width: [0.6, 1.4] },
+  { id: 'head', label: 'Head', length: [0.8, 1.25], width: [0.7, 1.3], names: { length: 'Length (height)', width: 'Width' } },
+  { id: 'neck', label: 'Neck', length: [0.6, 1.8], width: [0.6, 1.5], names: { length: 'Length', width: 'Width' } },
+  { id: 'chest', label: 'Chest', length: [0.8, 1.2], width: [0.7, 1.3], depth: [0.7, 1.3], names: { length: 'Length (height)', width: 'Width (side)', depth: 'Depth (front–back)' } },
   { id: 'torso', label: 'Waist', length: [0.7, 1.3], width: [0.6, 1.4] },
-  { id: 'pelvis', label: 'Hips', length: null, width: [0.6, 1.4] },
-  { id: 'shoulder', label: 'Shoulders', length: null, width: [0.6, 1.4] },
+  { id: 'shoulder', label: 'Shoulders', length: [0.7, 1.3], width: [0.6, 1.4], names: { length: 'Length from neck', width: 'Thickness (front–back)' } },
+  { id: 'pelvis', label: 'Hips', length: null, width: [0.7, 1.3], linked: true, names: { width: 'Width (overall)' } },
   { id: 'upperArm', label: 'Upper arms', length: [0.75, 1.25], width: [0.6, 1.4] },
   { id: 'forearm', label: 'Forearms', length: [0.75, 1.25], width: [0.6, 1.4] },
+  { id: 'hand', label: 'Hands', length: [0.6, 1.6], width: [0.6, 1.5] },
   { id: 'thigh', label: 'Thighs', length: [0.75, 1.25], width: [0.6, 1.4] },
   { id: 'shin', label: 'Shins', length: [0.75, 1.25], width: [0.6, 1.4] },
+  { id: 'foot', label: 'Feet', length: [0.6, 1.6], width: [0.6, 1.5], height: [0.6, 1.5] },
 ];
-const sides = id => (id === 'torso' || id === 'neck' ? [id] : [id + 'L', id + 'R']);
+const sides = id => (['torso', 'neck', 'head', 'chest'].includes(id) ? [id] : [id + 'L', id + 'R']);
 
-const state = { mode: 'mesh', kind: 'ruen', clip: 'idle', t: 0, playing: true, speed: 1, loop: true, bones: false, wire: false, edits: {}, figure: {} };
+const state = { mode: 'mesh', kind: 'ruen', preset: 'default', clip: 'idle', t: 0, playing: true, speed: 1, loop: true, bones: false, wire: false, edits: {}, figure: {} };
 let rig = null, yaw = 0.5, pitch = 0.2, dist = 4.2;
 const target = new THREE.Vector3(0, 0.9, 0);
 
@@ -116,7 +121,7 @@ function applyMeshEdits() {
 // Built figures are rebuilt from the sizes; the viewer keeps the wireframe setting
 function rebuild() {
   if (rig) scene.remove(rig.root);
-  rig = state.mode === 'mesh' ? buildMeshRig() : buildFigure(state.figure);
+  rig = state.mode === 'mesh' ? buildMeshRig() : buildFigure(state.figure, PRESETS[state.preset]);
   scene.add(rig.root);
   if (rig.mesh) applyMeshEdits();
   makeOverlay();
@@ -164,6 +169,11 @@ function renderKinds() {
   for (const k of KINDS) box.append(chip(NAMES[k] || k, k === state.kind, () => { state.kind = k; rebuild(); renderKinds(); updateInfo(); }));
 }
 
+function renderPresets() {
+  const box = $('presets'); box.textContent = '';
+  for (const [id, p] of Object.entries(PRESETS)) box.append(chip(p.label, id === state.preset, () => { state.preset = id; rebuild(); renderPresets(); updateInfo(); }));
+}
+
 function renderClips() {
   const q = $('clipFilter').value.trim().toLowerCase(), sel = $('clip');
   sel.textContent = '';
@@ -179,13 +189,17 @@ function renderSliders() {
   const list = state.mode === 'mesh' ? MESH_PARTS : PARTS;
   const get = (id, k) => state.mode === 'mesh' ? (state.edits[sides(id)[0]]?.[k] ?? 1) : (state.figure[id]?.[k] ?? 1);
   const set = (id, k, v) => {
-    if (state.mode === 'mesh') { for (const s of sides(id)) state.edits[s] = { ...state.edits[s], [k]: v }; applyMeshEdits(); }
+    if (state.mode === 'mesh') {
+      const part = list.find(x => x.id === id), keys = part.linked ? ['length', 'width'] : [k];
+      for (const s of sides(id)) { const e = { ...state.edits[s] }; for (const key of keys) e[key] = v; state.edits[s] = e; }
+      applyMeshEdits();
+    }
     else { state.figure[id] = { ...state.figure[id], [k]: v }; rebuild(); }
   };
   for (const p of list) {
     const group = document.createElement('div'); group.className = 'part';
     const h = document.createElement('h3'); h.textContent = p.label; group.append(h);
-    for (const [k, label] of [['length', 'Length'], ['width', 'Width']]) {
+    for (const [k, label] of [['length', 'Length'], ['width', 'Width'], ['depth', 'Depth'], ['height', 'Height']]) {
       if (!p[k]) continue;
       const [lo, hi] = p[k], row = document.createElement('label'); row.className = 'slider';
       const out = document.createElement('output');
@@ -193,7 +207,7 @@ function renderSliders() {
       Object.assign(input, { type: 'range', min: lo, max: hi, step: 0.01, value: get(p.id, k) });
       out.textContent = get(p.id, k).toFixed(2) + '×';
       input.addEventListener('input', () => { set(p.id, k, +input.value); out.textContent = (+input.value).toFixed(2) + '×'; });
-      row.append(label + ' ', input, out); group.append(row);
+      row.append((p.names?.[k] ?? label) + ' ', input, out); group.append(row);
     }
     box.append(group);
   }
@@ -206,6 +220,8 @@ function renderModes() {
   $('modeMesh').classList.toggle('on', state.mode === 'mesh');
   $('modeFigure').classList.toggle('on', state.mode === 'figure');
   $('kinds').hidden = state.mode !== 'mesh';
+  $('presets').hidden = state.mode !== 'figure';
+  $('presetsHead').hidden = state.mode !== 'figure';
   $('modeNote').textContent = state.mode === 'mesh'
     ? 'Custom meshes from the Nexus crew. Sizes blend the skin, so big changes stretch the mesh.'
     : 'A figure built in code from primitives. Sizes rebuild the body, so it never stretches.';
@@ -218,7 +234,7 @@ function setMode(m) {
 
 function updateInfo() {
   const c = CLIPS[state.clip];
-  $('info').textContent = `${state.mode === 'mesh' ? (NAMES[state.kind] || state.kind) : 'Built in code'} · ${state.clip} · ${state.t.toFixed(2)} / ${c ? c.d.toFixed(2) : '0'} s`;
+  $('info').textContent = `${state.mode === 'mesh' ? (NAMES[state.kind] || state.kind) : PRESETS[state.preset].label} · ${state.clip} · ${state.t.toFixed(2)} / ${c ? c.d.toFixed(2) : '0'} s`;
   if (c) { $('scrub').max = c.d; $('scrub').value = Math.min(state.t, c.d); }
   $('play').textContent = state.playing ? '❚❚ Pause' : '▶ Play';
 }
@@ -278,5 +294,5 @@ function frame(now) {
 // ------------------------------------------------------------------ start
 resize(); wireCamera(); wirePanel();
 state.clip = CLIP_NAMES.includes('idle') ? 'idle' : CLIP_NAMES[0];
-rebuild(); renderKinds(); renderClips(); renderModes(); renderSliders(); updateInfo();
+rebuild(); renderKinds(); renderPresets(); renderClips(); renderModes(); renderSliders(); updateInfo();
 requestAnimationFrame(frame);
