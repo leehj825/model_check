@@ -103,6 +103,14 @@ def read_glb(path):
                 base=base_img, emis=emis_img, nodes=len(j['nodes']))
 
 
+def rot_between(a, b):
+    """The rotation matrix that turns unit vector a onto unit vector b (a and b not opposite)."""
+    v = np.cross(a, b); c = float(np.dot(a, b)); sn2 = float(np.dot(v, v))
+    if sn2 < 1e-18: return np.eye(3)
+    K = np.array([[0, -v[2], v[1]], [v[2], 0, -v[0]], [-v[1], v[0], 0]])
+    return np.eye(3) + K + K @ K * ((1 - c) / sn2)
+
+
 def rot_about(p, origin, a):
     """Turns point p (in the xy plane) about origin, z axis, by angle a."""
     c, s = np.cos(a), np.sin(a)
@@ -157,6 +165,18 @@ def main():
         cn = np.array([[np.cos(a) * n[0] - np.sin(a) * n[1], np.sin(a) * n[0] + np.cos(a) * n[1], n[2]] for n in nor])
         nor = nor + wa[:, None] * (cn - nor)
         for b in [x for x in arm[1:] if x in J]: J[b] = rot_about(J[b], S, a)
+    # --- the legs straight down from the hips: the rig's clips assume vertical legs, and a Mixamo rest pose splays them a little
+    for side in 'LR':
+        hip = J['hip' + side]
+        v = J['ank' + side] - hip
+        if np.linalg.norm(v) < 1e-9: continue
+        R = rot_between(v / np.linalg.norm(v), np.array([0.0, -1.0, 0.0]))
+        leg = ['hip' + side, 'knee' + side, 'ank' + side]
+        wa = np.zeros(len(pos)); bi = [ALL.index(b) for b in leg if b in ALL]
+        for k in range(4): wa += np.where(np.isin(si[:, k], bi), sw[:, k], 0)
+        pos = pos + wa[:, None] * ((pos - hip) @ R.T + hip - pos)
+        nor = nor + wa[:, None] * (nor @ R.T - nor)
+        for b in ('knee' + side, 'ank' + side): J[b] = (J[b] - hip) @ R.T + hip
     # --- centre on the hips, feet at y = 0, scale to the height
     ymin = pos[:, 1].min(); s = args.height / (pos[:, 1].max() - ymin)
     centre = np.array([J['hips'][0], 0, J['hips'][2]])
