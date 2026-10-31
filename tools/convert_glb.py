@@ -128,8 +128,8 @@ def main():
     ap.add_argument('glb'); ap.add_argument('name')
     ap.add_argument('--out', default='data/characters'); ap.add_argument('--tex', type=int, default=512)
     ap.add_argument('--height', type=float, default=1.8, help='metres, feet to the top of the head')
-    ap.add_argument('--float-yellow', action='store_true', help='the yellow parts of the texture stay with the torso, so they do not swing with the legs')
-    ap.add_argument('--coat-legs', action='store_true', help='the coat tails below the waist (weighted to the torso) follow the hips and the nearer leg')
+    ap.add_argument('--remove-yellow', action='store_true', help='drop the triangles that are all yellow in the texture (an ornament that would swing with the leg)')
+    ap.add_argument('--coat-legs', action='store_true', help='the coat in front of and between the legs (below the hips) is shared equally by both legs, so it does not pass through one')
     ap.add_argument('--yaw', type=float, default=0, help='degrees to turn the model about the vertical axis first (for a model that faces +x)')
     args = ap.parse_args()
 
@@ -189,34 +189,41 @@ def main():
     centre = np.array([J['hips'][0], 0, J['hips'][2]])
     X = lambda p: (np.asarray(p) - np.array([centre[0], ymin, centre[2]])) * s
     pos = X(pos); J = {b: X(p) for b, p in J.items()}
-    # --- weight edits (after the scale, so the rules can use the metres): the yellow parts and the coat tails
-    if args.float_yellow:
+    # --- texture and weight edits (after the scale, so the rules can use the metres): the yellow ornament and the coat
+    yellow = None
+    if args.remove_yellow or args.coat_legs:
         im = np.asarray(g['base'].resize((512, 512)).convert('RGB'), float)
         cx = np.clip((uv[:, 0] * 511).astype(int), 0, 511); cy = np.clip((uv[:, 1] * 511).astype(int), 0, 511)
         col = im[cy, cx]
         yellow = (col[:, 0] > 170) & (col[:, 1] > 140) & (col[:, 2] < 110) & (col[:, 0] - col[:, 2] > 80)
-        si[yellow] = 0; sw[yellow] = 0; si[yellow, 0] = ALL.index('torso'); sw[yellow, 0] = 1.0
-        print('yellow vertices moved to the torso:', int(yellow.sum()))
+    if args.remove_yellow:
+        # only the yellow on the legs (the ornament); the yellow trim on the chest and head stays
+        leg_bones = [ALL.index(b) for b in ('hipL', 'hipR', 'kneeL', 'kneeR', 'ankL', 'ankR') if b in ALL]
+        dom = np.array([si[v][np.argmax(sw[v])] for v in range(len(pos))])
+        legy = yellow & np.isin(dom, leg_bones)
+        tri = idx.reshape(-1, 3); keep = legy[tri].sum(1) < 2
+        idx = tri[keep].ravel()
+        print('triangles removed (yellow):', int((~keep).sum()))
     if args.coat_legs:
-        t_idx, h_idx = ALL.index('torso'), ALL.index('hips')
-        tail = 0
+        # the coat in front of and between the legs: its skin is shared by both legs (50/50), so one leg does not drag it
+        hl, hr = ALL.index('hipL'), ALL.index('hipR')
+        moved = 0
         for v in range(len(pos)):
-            share = sw[v][si[v] == t_idx].sum()
-            if share < 0.5 or not (J['hips'][1] - 0.5 < pos[v, 1] < J['torso'][1] - 0.05): continue
-            leg = ALL.index('hipL' if pos[v, 0] > 0 else 'hipR')
-            move = share * 0.5
-            si[v][si[v] == t_idx] = t_idx; sw[v][si[v] == t_idx] -= move
-            for b, amt in ((h_idx, move / 2), (leg, move / 2)):
+            if not (0.25 < pos[v, 1] < J['hips'][1] - 0.02) or abs(pos[v, 0]) > 0.14: continue
+            legs = sw[v][(si[v] == hl) | (si[v] == hr)].sum()
+            if legs < 0.5: continue
+            si[v][(si[v] == hl) | (si[v] == hr)] = hl
+            sw[v][si[v] == hl] = 0
+            for b, amt in ((hl, legs / 2), (hr, legs / 2)):
                 k = np.where(si[v] == b)[0]
-                if len(k): sw[v][k[0]] += amt
+                if len(k): sw[v][k[0]] = amt
                 else:
                     m = int(np.argmin(sw[v])); si[v][m] = b; sw[v][m] = amt
-            tail += 1
-        print('coat-tail vertices moved toward the legs:', tail)
+            moved += 1
+        print('coat vertices shared by both legs:', moved)
         sw /= np.maximum(sw.sum(1, keepdims=True), 1e-9)
     nor = nor / np.maximum(np.linalg.norm(nor, axis=1, keepdims=True), 1e-9)
     headtop = float(pos[:, 1].max())
-
     if not (J['shL'][0] > 0 > J['shR'][0]):
         print('warning: Left is not at +x here (shL x = %.3f); check the model faces +Z' % J['shL'][0])
 
