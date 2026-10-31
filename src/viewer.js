@@ -6,6 +6,7 @@ import { decode } from './models.js';
 import { editLimbs } from './limbs.js';
 import { compile, sample } from './mocap.js';
 import { buildFigure, PARTS, PRESETS } from './figure.js';
+import { BUILDERS, buildBuilt } from './builders/index.js';
 import crew from '../data/nexus/models.js';
 import anims from '../data/anims.js';
 
@@ -121,7 +122,10 @@ function applyMeshEdits() {
 // Built figures are rebuilt from the sizes; the viewer keeps the wireframe setting
 function rebuild() {
   if (rig) scene.remove(rig.root);
-  rig = state.mode === 'mesh' ? buildMeshRig() : buildFigure(state.figure, PRESETS[state.preset]);
+  const preset = PRESETS[state.preset];
+  if (state.mode === 'mesh') rig = buildMeshRig();
+  else if (preset.builder) rig = buildBuilt(preset.builder, state.figure);
+  else rig = buildFigure(state.figure, preset);
   scene.add(rig.root);
   if (rig.mesh) applyMeshEdits();
   makeOverlay();
@@ -171,7 +175,7 @@ function renderKinds() {
 
 function renderPresets() {
   const box = $('presets'); box.textContent = '';
-  for (const [id, p] of Object.entries(PRESETS)) box.append(chip(p.label, id === state.preset, () => { state.preset = id; rebuild(); renderPresets(); updateInfo(); }));
+  for (const [id, p] of Object.entries(PRESETS)) box.append(chip(p.label, id === state.preset, () => { state.preset = id; state.figure = {}; rebuild(); renderPresets(); renderSliders(); updateInfo(); }));
 }
 
 function renderClips() {
@@ -186,7 +190,9 @@ function renderClips() {
 // The size sliders for the current mode. Each one writes into the edits (mesh) or the factors (figure) and updates the body.
 function renderSliders() {
   const box = $('sliders'); box.textContent = '';
-  const list = state.mode === 'mesh' ? MESH_PARTS : PARTS;
+  const sup = state.mode === 'figure' && PRESETS[state.preset].builder ? BUILDERS[PRESETS[state.preset].builder].supports : null;
+  const list = (state.mode === 'mesh' ? MESH_PARTS : PARTS).filter(p => !sup || sup[p.id]);
+  const keysOf = p => ['length', 'width', 'depth', 'height'].filter(k => p[k] && (!sup || sup[p.id].includes(k)));
   const get = (id, k) => state.mode === 'mesh' ? (state.edits[sides(id)[0]]?.[k] ?? 1) : (state.figure[id]?.[k] ?? 1);
   const set = (id, k, v) => {
     if (state.mode === 'mesh') {
@@ -199,7 +205,7 @@ function renderSliders() {
   for (const p of list) {
     const group = document.createElement('div'); group.className = 'part';
     const h = document.createElement('h3'); h.textContent = p.label; group.append(h);
-    for (const [k, label] of [['length', 'Length'], ['width', 'Width'], ['depth', 'Depth'], ['height', 'Height']]) {
+    for (const [k, label] of [['length', 'Length'], ['width', 'Width'], ['depth', 'Depth'], ['height', 'Height']].filter(([k]) => keysOf(p).includes(k))) {
       if (!p[k]) continue;
       const [lo, hi] = p[k], row = document.createElement('label'); row.className = 'slider';
       const out = document.createElement('output');

@@ -38,7 +38,7 @@ export const PARTS = [
 export const PRESETS = {
   default: { label: 'Default', limb: 'round', body: 'round', head: 'sphere', hands: 'sphere', taper: {} },
   stranger: {
-    label: 'Stranger (Nexus)', limb: 'square', body: 'box', head: 'box', hands: 'box', taper: { thigh: 0.85, shin: 0.8, upperArm: 0.85, forearm: 0.8 },
+    label: 'Stranger (Nexus)', builder: 'stranger', limb: 'square', body: 'box', head: 'box', hands: 'box', taper: { thigh: 0.85, shin: 0.8, upperArm: 0.85, forearm: 0.8 },
     dims: { ankle: 0, shin: 0.42, thigh: 0.42, pelvisDrop: 0, pelvisHalf: 0.1, waist: 0.1, chest: 0.5, neck: 0.1, shoulderHalf: 0.2, upper: 0.34, fore: 0.32, headR: 0.15, handR: 0.055, footLen: 0.31, footW: 0.17, footH: 0.09 },
     radius: { pelvis: 0.13, torso: 0.2, chestX: 0.2, chestZ: 0.14, neck: 0.06, shoulder: 0.07, upperArm: 0.06, forearm: 0.051, thigh: 0.075, shin: 0.064 },
     colours: { body: 0x3e6068, legs: 0x36494e, skin: 0xd8b498, shoes: 0x1e2224, head: 0xb09a7c },
