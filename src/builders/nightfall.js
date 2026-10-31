@@ -939,7 +939,8 @@ export function buildLeader() {
   // The clips assume the Left side is at +x. The stick-man's own 'L' bones can sit at -x, so the sides follow where they are.
   c.root.updateMatrixWorld(true);
   const flip = bones.shoulderL.getWorldPosition(new THREE.Vector3()).x < 0;
-  const side = (n) => (flip ? bones[n.replace(/L$/, 'R')] : bones[n]);
+  const other = (n) => n.replace(/L$/, 'X').replace(/R$/, 'L').replace(/X$/, 'R');
+  const side = (n) => (flip ? bones[other(n)] : bones[n]);
   const j = {
     hips: bones.hips, torso: bones.spine, head: bones.head,
     shL: side('shoulderL'), shR: side('shoulderR'), elL: side('elbowL'), elR: side('elbowR'),

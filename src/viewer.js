@@ -7,8 +7,16 @@ import { editLimbs } from './limbs.js';
 import { compile, sample } from './mocap.js';
 import { buildFigure, PARTS, PRESETS } from './figure.js';
 import { BUILDERS, buildBuilt } from './builders/index.js';
+import { addHandPieces } from './builders/hands.js';
 import crew from '../data/nexus/models.js';
 import knight from '../data/characters/medieval_knight.js';
+// The Nexus characters with source GLB files, converted (tools/convert_glb.py): they replace the baked crew data for these keys
+import yuna from '../data/characters/yuna.js';
+import kyle from '../data/characters/kyle.js';
+import player from '../data/characters/player.js';
+import ruen from '../data/characters/ruen.js';
+import ceo from '../data/characters/ceo.js';
+import enforcer from '../data/characters/enforcer.js';
 import man from '../data/characters/medieval_man.js';
 import anims from '../data/anims.js';
 import animsDeepward from '../data/anims_deepward.js';
@@ -28,7 +36,7 @@ function useClips(name) {
   if (!CLIP_NAMES.includes(state.clip)) state.clip = CLIP_NAMES.includes('idle') ? 'idle' : CLIP_NAMES[0];
 }
 // The custom meshes: the Nexus crew, and the converted models (each in its own data file, from tools/convert_glb.py)
-const DATA = { ...Object.fromEntries(Object.keys(crew.meta).map(k => [k, crew])), medieval_knight: knight, medieval_man: man };
+const DATA = { ...Object.fromEntries(Object.keys(crew.meta).map(k => [k, crew])), yuna, kyle, player, ruen, ceo, enforcer, medieval_knight: knight, medieval_man: man };
 const KINDS = Object.keys(DATA);
 const NAMES = { ruen: 'Ruen', kyle: 'Kyle', yuna: 'Yuna', player: 'Jin', husk: 'Husk', brute: 'Husk Brute', loader: 'Loader Mech', enforcer: 'Enforcer', ceo: 'The CEO', medieval_knight: 'Medieval knight', medieval_man: 'Medieval man' };
 // Custom-mesh sliders: one per body part. Parts with two sides apply to both (the torso, neck, head and chest have one).
@@ -140,7 +148,7 @@ function rebuild() {
   useClips(state.mode === 'mesh' ? 'nexus' : (preset.clips || 'nexus'));
   if (state.mode === 'mesh') rig = buildMeshRig();
   else if (preset.builder) rig = buildBuilt(preset.builder, BUILDERS[preset.builder].deform ? state.edits : state.figure);
-  else rig = buildFigure(state.figure, preset);
+  else rig = addHandPieces(buildFigure(state.figure, preset), preset.colours?.skin ?? 0x8fa0bb);
   scene.add(rig.root);
   if (rig.mesh) applyMeshEdits();
   makeOverlay();
@@ -178,23 +186,8 @@ function pose(dt) {
   for (const b of rig.bones || BONES) rig.j[b].quaternion.identity();
   sample(CLIPS, rig, state.clip, state.t);
   undoAPose(rig);
-  grabPose(rig);
 }
 
-// The hand pose: the fingers curl into the palm, as a fixed part of every pose. The hands hang with the palms facing the
-// body, so the fingers turn about the z axis, toward the palm: negative on the left (+x side), positive on the right.
-// Only models with finger joints have them; the rest ignore this.
-const CURL = { thumb: [0.5, 0.6, 0.4], index: [1.2, 1.4, 0.9], middle: [1.25, 1.45, 0.95], ring: [1.2, 1.4, 0.9], pinky: [1.1, 1.3, 0.85] };
-const CURL_AMOUNT = 0.9;
-const AXIS_Z = new THREE.Vector3(0, 0, 1), handQ = new THREE.Quaternion();
-function grabPose(r) {
-  if (!r.bones) return;
-  for (const b of FINGER_BONES) {
-    if (!r.j[b]) continue;
-    const f = b.slice(0, -2), k = +b[b.length - 1], side = b[b.length - 2] === 'L' ? -1 : 1;
-    r.j[b].quaternion.copy(handQ.setFromAxisAngle(AXIS_Z, side * CURL_AMOUNT * CURL[f][k - 1]));
-  }
-}
 
 // ------------------------------------------------------------------ panel
 const chip = (text, on, pick) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = text; b.classList.toggle('on', on); b.addEventListener('click', pick); return b; };

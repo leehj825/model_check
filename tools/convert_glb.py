@@ -128,9 +128,14 @@ def main():
     ap.add_argument('glb'); ap.add_argument('name')
     ap.add_argument('--out', default='data/characters'); ap.add_argument('--tex', type=int, default=512)
     ap.add_argument('--height', type=float, default=1.8, help='metres, feet to the top of the head')
+    ap.add_argument('--yaw', type=float, default=0, help='degrees to turn the model about the vertical axis first (for a model that faces +x)')
     args = ap.parse_args()
 
     g = read_glb(args.glb)
+    if args.yaw:                                           # turn the whole model about the vertical axis (positions, normals and joints)
+        t = np.radians(args.yaw); Ry = np.array([[np.cos(t), 0, np.sin(t)], [0, 1, 0], [-np.sin(t), 0, np.cos(t)]])
+        g['pos'] = g['pos'] @ Ry.T; g['nor'] = g['nor'] @ Ry.T
+        g['jpos'] = {k: Ry @ v for k, v in g['jpos'].items()}
     # the 15 bones, plus the finger bones when the skeleton has the hand joints
     side_free = lambda n: n.replace('mixamorig:', '').replace('Left', '', 1).replace('Right', '', 1)
     ALL = BONES + FINGER_BONES if any(finger_of(side_free(n)) for n in g['jpos']) else BONES
