@@ -7,8 +7,16 @@ import { editLimbs } from './limbs.js';
 import { compile, sample } from './mocap.js';
 import { buildFigure, PARTS, PRESETS } from './figure.js';
 import { BUILDERS, buildBuilt } from './builders/index.js';
+import { addHandPieces } from './builders/hands.js';
 import crew from '../data/nexus/models.js';
 import knight from '../data/characters/medieval_knight.js';
+// The Nexus characters with source GLB files, converted (tools/convert_glb.py): they replace the baked crew data for these keys
+import yuna from '../data/characters/yuna.js';
+import kyle from '../data/characters/kyle.js';
+import player from '../data/characters/player.js';
+import ruen from '../data/characters/ruen.js';
+import ceo from '../data/characters/ceo.js';
+import enforcer from '../data/characters/enforcer.js';
 import man from '../data/characters/medieval_man.js';
 import anims from '../data/anims.js';
 import animsDeepward from '../data/anims_deepward.js';
@@ -28,7 +36,7 @@ function useClips(name) {
   if (!CLIP_NAMES.includes(state.clip)) state.clip = CLIP_NAMES.includes('idle') ? 'idle' : CLIP_NAMES[0];
 }
 // The custom meshes: the Nexus crew, and the converted models (each in its own data file, from tools/convert_glb.py)
-const DATA = { ...Object.fromEntries(Object.keys(crew.meta).map(k => [k, crew])), medieval_knight: knight, medieval_man: man };
+const DATA = { ...Object.fromEntries(Object.keys(crew.meta).map(k => [k, crew])), yuna, kyle, player, ruen, ceo, enforcer, medieval_knight: knight, medieval_man: man };
 const KINDS = Object.keys(DATA);
 const NAMES = { ruen: 'Ruen', kyle: 'Kyle', yuna: 'Yuna', player: 'Jin', husk: 'Husk', brute: 'Husk Brute', loader: 'Loader Mech', enforcer: 'Enforcer', ceo: 'The CEO', medieval_knight: 'Medieval knight', medieval_man: 'Medieval man' };
 // Custom-mesh sliders: one per body part. Parts with two sides apply to both (the torso, neck, head and chest have one).
@@ -140,7 +148,7 @@ function rebuild() {
   useClips(state.mode === 'mesh' ? 'nexus' : (preset.clips || 'nexus'));
   if (state.mode === 'mesh') rig = buildMeshRig();
   else if (preset.builder) rig = buildBuilt(preset.builder, BUILDERS[preset.builder].deform ? state.edits : state.figure);
-  else rig = buildFigure(state.figure, preset);
+  else rig = addHandPieces(buildFigure(state.figure, preset), preset.colours?.skin ?? 0x8fa0bb);
   scene.add(rig.root);
   if (rig.mesh) applyMeshEdits();
   makeOverlay();
