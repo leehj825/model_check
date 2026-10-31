@@ -178,23 +178,8 @@ function pose(dt) {
   for (const b of rig.bones || BONES) rig.j[b].quaternion.identity();
   sample(CLIPS, rig, state.clip, state.t);
   undoAPose(rig);
-  grabPose(rig);
 }
 
-// The hand pose: the fingers curl into the palm, as a fixed part of every pose. The hands hang with the palms facing the
-// body, so the fingers turn about the z axis, toward the palm: negative on the left (+x side), positive on the right.
-// Only models with finger joints have them; the rest ignore this.
-const CURL = { thumb: [0.5, 0.6, 0.4], index: [1.2, 1.4, 0.9], middle: [1.25, 1.45, 0.95], ring: [1.2, 1.4, 0.9], pinky: [1.1, 1.3, 0.85] };
-const CURL_AMOUNT = 0.9;
-const AXIS_Z = new THREE.Vector3(0, 0, 1), handQ = new THREE.Quaternion();
-function grabPose(r) {
-  if (!r.bones) return;
-  for (const b of FINGER_BONES) {
-    if (!r.j[b]) continue;
-    const f = b.slice(0, -2), k = +b[b.length - 1], side = b[b.length - 2] === 'L' ? -1 : 1;
-    r.j[b].quaternion.copy(handQ.setFromAxisAngle(AXIS_Z, side * CURL_AMOUNT * CURL[f][k - 1]));
-  }
-}
 
 // ------------------------------------------------------------------ panel
 const chip = (text, on, pick) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = text; b.classList.toggle('on', on); b.addEventListener('click', pick); return b; };

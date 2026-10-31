@@ -38,7 +38,7 @@ Conventions: a skinned mesh with a Mixamo-style skeleton (Hips, Spine, Neck, Lef
 
 ## Converted models and the grab
 
-`tools/convert_glb.py` also keeps the finger joints of a Mixamo-style skeleton (three per finger, both hands), so a model with hands gets a Grab slider in custom mode. Models without finger joints (the Nexus crew) ignore it.
+`tools/convert_glb.py` also keeps the finger joints of a Mixamo-style skeleton (three per finger, both hands), so the hand size edits carry them. The viewer does not pose the fingers.
 
 ## Limb editing
 
