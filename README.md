@@ -34,6 +34,9 @@ Conventions: a skinned mesh with a Mixamo-style skeleton (Hips, Spine, Neck, Lef
 
 ## Limb editing
 
+The custom-mesh sliders work on regions of the body: head, neck, chest, waist, shoulders, hips, upper arms, forearms, hands, thighs, shins and feet. The neck, head, chest, shoulders, hands and feet are placed from the rest joints (`regions()` in `src/limbs.js`), so they are approximate; the others follow the bones.
+
+
 ```js
 import { decode, editLimbs } from './src/index.js';
 const char = decode(data, 'ruen');
