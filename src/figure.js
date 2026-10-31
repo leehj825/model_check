@@ -95,5 +95,6 @@ export function buildFigure(factors = {}) {
   const hr = BASE.headR * f('head', 'width');
   const head = new THREE.Mesh(SPH, accent); head.scale.setScalar(hr); head.position.set(0, hr + 0.02, 0); j.head.add(head);
 
-  return { kind: 'figure', root, hips: j.hips, j, hipsRest: joints.hips[1], joints, tilt: null };
+  const headTop = headY + 2 * hr + 0.02;
+  return { kind: 'figure', root, hips: j.hips, j, hipsRest: joints.hips[1], joints, headTop, tilt: null };
 }

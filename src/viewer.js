@@ -46,20 +46,31 @@ const rim = new THREE.DirectionalLight(0x3ff0ff, 0.8); rim.position.set(-4, 3, -
 const grid = new THREE.GridHelper(16, 32, 0x3ff0ff, 0x1f3040); grid.material.transparent = true; grid.material.opacity = 0.5; scene.add(grid);
 const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 100);
 
-// the joints as lines: each bone runs from its parent joint to itself
-const overlay = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(
-  BONES.filter(b => PARENT[b]).flatMap(b => [new THREE.Vector3(), new THREE.Vector3()])),
-  new THREE.LineBasicMaterial({ color: 0xffd24a, depthTest: false, transparent: true }));
-overlay.renderOrder = 10; overlay.frustumCulled = false; overlay.visible = false; scene.add(overlay);
+// The joints as lines, drawn the way a person's skeleton is (as in Nexus Model Check): the collar bones run from the neck
+// joint out to each shoulder, the spine from the pelvis through the waist to the neck, and the head bone runs up to the top of the head.
+let overlay = null;
+const drawnParent = b => (b === 'shL' || b === 'shR' ? 'head' : PARENT[b]);
+function makeOverlay() {
+  if (overlay) { scene.remove(overlay); overlay.geometry.dispose(); }
+  const n = BONES.filter(b => PARENT[b]).length + 1;
+  overlay = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(Array.from({ length: n * 2 }, () => new THREE.Vector3())),
+    new THREE.LineBasicMaterial({ color: 0xffd24a, depthTest: false, transparent: true }));
+  overlay.renderOrder = 10; overlay.frustumCulled = false; overlay.visible = state.bones; scene.add(overlay);
+}
 const pa = new THREE.Vector3(), pb = new THREE.Vector3();
 function updateOverlay() {
+  if (!overlay || !rig) return;
   const pts = overlay.geometry.attributes.position;
   let i = 0;
   for (const b of BONES) {
     if (!PARENT[b]) continue;
-    rig.j[b].getWorldPosition(pb); rig.j[PARENT[b]].getWorldPosition(pa);
+    rig.j[b].getWorldPosition(pb); rig.j[drawnParent(b)].getWorldPosition(pa);
     pts.setXYZ(i++, pa.x, pa.y, pa.z); pts.setXYZ(i++, pb.x, pb.y, pb.z);
   }
+  // the head bone: from the neck joint up to the top of the head (headTop is measured from the feet, as in the Nexus data)
+  rig.j.head.getWorldPosition(pa);
+  pb.set(0, rig.headTop - rig.joints.head[1], 0); rig.j.head.localToWorld(pb);
+  pts.setXYZ(i++, pa.x, pa.y, pa.z); pts.setXYZ(i++, pb.x, pb.y, pb.z);
   pts.needsUpdate = true;
 }
 
@@ -84,7 +95,7 @@ function buildMeshRig() {
   const mesh = new THREE.SkinnedMesh(geo, meshMaterial(char));
   mesh.frustumCulled = false;
   root.add(mesh);
-  return { kind: 'mesh', char, root, mesh, j, hips: j.hips, tilt: char.tilt, hipsRest: char.joints.hips[1] };
+  return { kind: 'mesh', char, root, mesh, j, hips: j.hips, tilt: char.tilt, hipsRest: char.joints.hips[1], headTop: char.headTop, joints: char.joints };
 }
 
 // Re-poses a custom mesh for the current limb edits: the vertices move, the bones move to the new joints, and the skin is rebound
@@ -108,6 +119,7 @@ function rebuild() {
   rig = state.mode === 'mesh' ? buildMeshRig() : buildFigure(state.figure);
   scene.add(rig.root);
   if (rig.mesh) applyMeshEdits();
+  makeOverlay();
   setWire(state.wire);
   updateOverlay();
 }
@@ -221,7 +233,7 @@ function wirePanel() {
   $('loop').addEventListener('change', e => { state.loop = e.target.checked; });
   $('speed').addEventListener('input', e => { state.speed = +e.target.value; $('speedV').textContent = state.speed.toFixed(2) + '×'; });
   $('scrub').addEventListener('input', e => { state.playing = false; state.t = +e.target.value; updateInfo(); });
-  $('bones').addEventListener('change', e => { state.bones = e.target.checked; overlay.visible = state.bones; });
+  $('bones').addEventListener('change', e => { state.bones = e.target.checked; if (overlay) overlay.visible = state.bones; });
   $('wire').addEventListener('change', e => setWire(e.target.checked));
 }
 
