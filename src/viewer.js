@@ -190,7 +190,7 @@ function renderSliders() {
   for (const p of list) {
     const group = document.createElement('div'); group.className = 'part';
     const h = document.createElement('h3'); h.textContent = p.label; group.append(h);
-    for (const [k, label] of [['length', 'Length'], ['width', 'Width']]) {
+    for (const [k, label] of [['length', 'Length'], ['width', 'Width'], ['depth', 'Depth'], ['height', 'Height']]) {
       if (!p[k]) continue;
       const [lo, hi] = p[k], row = document.createElement('label'); row.className = 'slider';
       const out = document.createElement('output');
@@ -198,7 +198,7 @@ function renderSliders() {
       Object.assign(input, { type: 'range', min: lo, max: hi, step: 0.01, value: get(p.id, k) });
       out.textContent = get(p.id, k).toFixed(2) + '×';
       input.addEventListener('input', () => { set(p.id, k, +input.value); out.textContent = (+input.value).toFixed(2) + '×'; });
-      row.append(label + ' ', input, out); group.append(row);
+      row.append((p.names?.[k] ?? label) + ' ', input, out); group.append(row);
     }
     box.append(group);
   }
