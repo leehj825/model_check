@@ -7,7 +7,7 @@ import { buildVending } from './vending.js';
 import { buildDeepwardHero } from './deepward.js';
 import { buildLeader } from './nightfall.js';
 import { deformRig } from './deform.js';
-import { addHandPieces } from './hands.js';
+import { addHandPieces, DEFAULT_HAND } from './hands.js';
 
 const THREE = globalThis.THREE;
 
@@ -25,14 +25,14 @@ function finish(c) {
 // The sizes each builder takes from the viewer's sliders: part -> the factors it uses
 const lookup = factors => (id, k) => factors[id]?.[k] ?? 1;
 export const BUILDERS = {
-  leader: { build: () => buildLeader(), deform: true, skin: 0xe7ae88 },
-  deepward: { build: () => buildDeepwardHero(), deform: true, skin: 0xe2a982 },
-  vending: { build: () => buildVending(), deform: true, skin: 0xe2b88e },
-  stranger: { skin: 0xd8b498, build: factors => buildStranger(strangerParams(lookup(factors))), supports: { thigh: ['length', 'width'], shin: ['length'], chest: ['length'], shoulder: ['length'], pelvis: ['width'], upperArm: ['width'], head: ['width'] } },
+  leader: { build: () => buildLeader(), deform: true, skin: 0xe7ae88, hand: { w: 0.09, l: 0.11, dy: -0.02 } },
+  deepward: { build: () => buildDeepwardHero(), deform: true, skin: 0xe2a982, hand: { w: 0.08, l: 0.1, dy: -0.02 } },
+  vending: { build: () => buildVending(), deform: true, skin: 0xe2b88e, hand: { w: 0.15, l: 0.16, dy: 0.18 } },
+  stranger: { skin: 0xd8b498, hand: { w: 0.1, l: 0.12, dy: 0 }, build: factors => buildStranger(strangerParams(lookup(factors))), supports: { thigh: ['length', 'width'], shin: ['length'], chest: ['length'], shoulder: ['length'], pelvis: ['width'], upperArm: ['width'], head: ['width'] } },
 };
 
 // factors: for a figure with the stranger's own sliders, its factors; for a deformable figure, the custom mesh's edits
 export function buildBuilt(name, factors = {}) {
-  const c = addHandPieces(finish(BUILDERS[name].build(factors)), BUILDERS[name].skin);
+  const c = addHandPieces(finish(BUILDERS[name].build(factors)), BUILDERS[name].skin, BUILDERS[name].hand);
   return BUILDERS[name].deform ? deformRig(c, factors) : c;
 }
