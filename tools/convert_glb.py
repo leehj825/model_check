@@ -201,26 +201,31 @@ def main():
         leg_bones = [ALL.index(b) for b in ('hipL', 'hipR', 'kneeL', 'kneeR', 'ankL', 'ankR') if b in ALL]
         dom = np.array([si[v][np.argmax(sw[v])] for v in range(len(pos))])
         legy = yellow & np.isin(dom, leg_bones)
-        tri = idx.reshape(-1, 3); keep = legy[tri].sum(1) < 2
+        tri = idx.reshape(-1, 3); keep = ~legy[tri].any(1)     # any yellow corner on the leg: the ornament's edges too
         idx = tri[keep].ravel()
         print('triangles removed (yellow):', int((~keep).sum()))
     if args.coat_legs:
-        # the coat in front of and between the legs: its skin is shared by both legs (50/50), so one leg does not drag it
-        hl, hr = ALL.index('hipL'), ALL.index('hipR')
+        # the coat: the lower-body skin lying outside both legs (not within the leg's radius of its hip-to-ankle line). Each coat
+        # vertex follows its nearer leg (more at the hem) and the hips, so the coat bends with the legs and the thighs keep their skin.
+        LEG_R, COAT_R = 0.13, 0.45
+        hip_b = ALL.index('hips')
+        def seg_dist(p, a, b):
+            ab = b - a; t = np.clip(np.dot(p - a, ab) / max(np.dot(ab, ab), 1e-9), 0, 1)
+            return float(np.linalg.norm(p - (a + t * ab)))
+        lower = [ALL.index(b) for b in ('hips', 'hipL', 'hipR', 'kneeL', 'kneeR') if b in ALL]
         moved = 0
         for v in range(len(pos)):
-            if not (0.25 < pos[v, 1] < J['hips'][1] - 0.02) or abs(pos[v, 0]) > 0.14: continue
-            legs = sw[v][(si[v] == hl) | (si[v] == hr)].sum()
-            if legs < 0.5: continue
-            si[v][(si[v] == hl) | (si[v] == hr)] = hl
-            sw[v][si[v] == hl] = 0
-            for b, amt in ((hl, legs / 2), (hr, legs / 2)):
-                k = np.where(si[v] == b)[0]
-                if len(k): sw[v][k[0]] = amt
-                else:
-                    m = int(np.argmin(sw[v])); si[v][m] = b; sw[v][m] = amt
+            p = pos[v]
+            if not (0.2 < p[1] < J['hips'][1] + 0.05): continue
+            if sw[v][np.isin(si[v], lower)].sum() < 0.5: continue
+            dL, dR = seg_dist(p, J['hipL'], J['ankL']), seg_dist(p, J['hipR'], J['ankR'])
+            if min(dL, dR) < LEG_R or min(dL, dR) > COAT_R: continue
+            nearest = ALL.index('hipL' if dL < dR else 'hipR')
+            hem = float(np.clip((J['hips'][1] - p[1]) / 0.5, 0, 1))
+            w_leg = 0.5 + 0.3 * hem
+            si[v] = [nearest, hip_b, 0, 0]; sw[v] = [w_leg, 1 - w_leg, 0, 0]
             moved += 1
-        print('coat vertices shared by both legs:', moved)
+        print('coat vertices following the legs:', moved)
         sw /= np.maximum(sw.sum(1, keepdims=True), 1e-9)
     nor = nor / np.maximum(np.linalg.norm(nor, axis=1, keepdims=True), 1e-9)
     headtop = float(pos[:, 1].max())
