@@ -3,11 +3,26 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- A neon "N" -->
+    <!-- a figure drawn as the viewer draws its skeleton: cyan bones, yellow joints (kept inside the safe zone) -->
     <path
-        android:fillColor="#3FF0FF"
-        android:pathData="M34,76 L34,32 L44,32 L64,60 L64,32 L74,32 L74,76 L64,76 L44,48 L44,76 Z" />
+        android:strokeColor="#3FF0FF"
+        android:strokeWidth="3.6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M54,39 L54,62
+            M40,46 L68,46
+            M40,46 L34,62 L30,74
+            M68,46 L74,62 L78,74
+            M46,62 L62,62
+            M46,62 L44,80 L42,92
+            M62,62 L64,80 L66,92" />
     <path
-        android:fillColor="#FF3FB4"
-        android:pathData="M30,80 L78,80 L78,84 L30,84 Z" />
+        android:strokeColor="#3FF0FF"
+        android:strokeWidth="3.6"
+        android:pathData="M62,27 a8,8 0 1,1 -16,0 a8,8 0 1,1 16,0" />
+    <path
+        android:fillColor="#FFD24A"
+        android:pathData="M40,46 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0
+            M68,46 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0
+            M54,62 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0" />
 </vector>
