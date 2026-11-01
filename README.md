@@ -36,6 +36,12 @@ python3 tools/convert_glb.py path/to/model.glb <name> --out data/characters
 
 Conventions: a skinned mesh with a Mixamo-style skeleton (Hips, Spine, Neck, Left/RightArm, ForeArm, Hand, UpLeg, Leg, Foot). Feet at y = 0, facing +Z, Left = +x. The arms are turned to hang straight down, and the height is set with `--height` (default 1.8 m).
 
+## Android debug APK
+
+`android/` wraps the viewer in a full-screen WebView (the files at the repository root are copied into the APK when it is built). The workflow `.github/workflows/android-debug.yml` builds a debug APK on pushes and pull requests that touch the viewer or `android/`, and on demand (Actions > Android debug APK > Run workflow). Download the APK from the run's **model-check-debug-apk** artifact and install it on a phone. The app's id is `io.github.leehj825.modelcheck`, with `.debug` added for the debug build. The file picker in the WebView opens the phone's files, so GLB and .cmf files can be loaded on the device.
+
+To build it yourself you need JDK 17, the Android SDK (platform 34) and Gradle 8.9: `cd android && gradle assembleDebug`.
+
 ## Exporting a model (.cmf)
 
 In custom mode, "Export .cmf" saves the selected model as one common model file, with its rig, the current sizes and textures. The format is described in `docs/CMF.md`. The reader is `src/cmf.js`, which has no dependencies. The picker also opens `.cmf` files.
