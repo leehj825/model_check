@@ -7,6 +7,7 @@ import { editLimbs } from './limbs.js';
 import { compile, sample } from './mocap.js';
 import { buildFigure, PARTS, PRESETS } from './figure.js';
 import { convertGlb, jpegTexture, blankTexture } from './glb.js';
+import { encodeCmf, decodeCmf, cmfToDataset } from './cmf.js';
 import { BUILDERS, buildBuilt } from './builders/index.js';
 import { addHandPieces, DEFAULT_HAND } from './builders/hands.js';
 import crew from '../data/nexus/models.js';
@@ -40,6 +41,23 @@ function useClips(name) {
 const DATA = { ...Object.fromEntries(Object.keys(crew.meta).map(k => [k, crew])), yuna, kyle, player, ruen, ceo, enforcer, medieval_knight: knight, medieval_man: man };
 let KINDS = Object.keys(DATA);
 let uploads = 0;
+
+// Saves the selected custom model as a .cmf file (the edited sizes and the current mesh, with its rig and textures)
+function exportCmf() {
+  if (state.mode !== 'mesh' || !rig.mesh) return;
+  const char = rig.char, meta = DATA[state.kind].meta[state.kind], name = NAMES[state.kind] || state.kind;
+  const bytes = encodeCmf({
+    name, bones: char.bones, parents: Object.fromEntries(char.bones.map(b => [b, PARENT[b] ?? null])),
+    joints: rig.editedJoints || char.joints, headTop: char.headTop, nv: char.nv, nt: char.nt,
+    position: rig.mesh.geometry.attributes.position.array, normal: char.nor, uv: char.uv,
+    skinIndex: char.skinIndex, skinWeight: char.skinWeight, index: char.index,
+    textures: { base: meta.base, emissive: meta.emissive },
+  });
+  const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
+  const a = Object.assign(document.createElement('a'), { href: url, download: `${name}.cmf` });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 const NAMES = { ruen: 'Ruen', kyle: 'Kyle', yuna: 'Yuna', player: 'Jin', husk: 'Husk', brute: 'Husk Brute', loader: 'Loader Mech', enforcer: 'Enforcer', ceo: 'The CEO', medieval_knight: 'Medieval knight', medieval_man: 'Medieval man' };
 // Custom-mesh sliders: one per body part. Parts with two sides apply to both (the torso, neck, head and chest have one).
 // linked: the length and the width move together (the hips: their overall width, with no length of their own).
@@ -141,6 +159,7 @@ function applyMeshEdits() {
   rig.root.updateMatrixWorld(true);
   rig.mesh.bind(new THREE.Skeleton(rig.bones.map(b => rig.j[b])));
   rig.hipsRest = joints.hips[1];
+  rig.editedJoints = joints;
 }
 
 // Built figures are rebuilt from the sizes; the viewer keeps the wireframe setting
@@ -255,6 +274,7 @@ function renderModes() {
   $('modeMesh').classList.toggle('on', state.mode === 'mesh');
   $('modeFigure').classList.toggle('on', state.mode === 'figure');
   $('kinds').hidden = state.mode !== 'mesh';
+  $('exportCmf').hidden = state.mode !== 'mesh';
   $('presets').hidden = state.mode !== 'figure';
   $('presetsHead').hidden = state.mode !== 'figure';
   $('modeNote').textContent = state.mode === 'mesh'
@@ -286,14 +306,21 @@ function wirePanel() {
   $('scrub').addEventListener('input', e => { state.playing = false; state.t = +e.target.value; updateInfo(); });
   $('bones').addEventListener('change', e => { state.bones = e.target.checked; if (overlay) overlay.visible = state.bones; });
   $('wire').addEventListener('change', e => setWire(e.target.checked));
+  $('exportCmf').addEventListener('click', exportCmf);
   $('glbFile').addEventListener('change', async e => {
     const file = e.target.files[0]; if (!file) return;
     const status = $('glbStatus');
     status.textContent = `Converting ${file.name}...`;
     try {
-      const key = 'upload' + (++uploads);
-      DATA[key] = await convertGlb(await file.arrayBuffer(), key, { height: 1.8, texture: { encode: jpegTexture, blank: blankTexture } });
-      NAMES[key] = file.name.replace(/\.glb$/i, '');
+      const key = 'upload' + (++uploads), buffer = await file.arrayBuffer();
+      if (/\.cmf$/i.test(file.name)) {
+        const model = decodeCmf(buffer);
+        DATA[key] = cmfToDataset(model, key);
+        NAMES[key] = model.name;
+      } else {
+        DATA[key] = await convertGlb(buffer, key, { height: 1.8, texture: { encode: jpegTexture, blank: blankTexture } });
+        NAMES[key] = file.name.replace(/\.glb$/i, '');
+      }
       KINDS = [...KINDS, key];
       state.mode = 'mesh'; state.kind = key;
       rebuild(); renderKinds(); renderModes(); renderSliders(); updateInfo();

@@ -36,6 +36,10 @@ python3 tools/convert_glb.py path/to/model.glb <name> --out data/characters
 
 Conventions: a skinned mesh with a Mixamo-style skeleton (Hips, Spine, Neck, Left/RightArm, ForeArm, Hand, UpLeg, Leg, Foot). Feet at y = 0, facing +Z, Left = +x. The arms are turned to hang straight down, and the height is set with `--height` (default 1.8 m).
 
+## Exporting a model (.cmf)
+
+In custom mode, "Export .cmf" saves the selected model as one common model file, with its rig, the current sizes and textures. The format is described in `docs/CMF.md`. The reader is `src/cmf.js`, which has no dependencies. The picker also opens `.cmf` files.
+
 ## Loading a GLB in the viewer
 
 In custom mode, "Load a GLB model" takes a rigged (skinned) `.glb` file and converts it in the browser (`src/glb.js`, the same conversion as `tools/convert_glb.py`). The model is then listed and can be sized and animated like the others. It is kept only for the page's session: reloading the page clears it.
