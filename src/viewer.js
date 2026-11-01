@@ -223,14 +223,45 @@ function renderPresets() {
   for (const [id, p] of Object.entries(PRESETS)) box.append(chip(p.label, id === state.preset, () => { state.preset = id; state.figure = {}; rebuild(); renderPresets(); renderClips(); renderSliders(); updateInfo(); }));
 }
 
+// Clip groups, by name (the first that matches), so the list can be narrowed to one kind of motion
+const CLIP_GROUPS = [
+  ['Idle & rest', /^(idle|kneel|seatWork|pullPlant|plant)/], ['Magic', /^mg/], ['Greatsword', /^gs/], ['Brawl', /^brawl/],
+  ['Locomotion', /^(walk|run|strafe)/], ['Combat', /^(attack|slash|kick|block|impact|die|dive|dodge|shoot)/],
+];
+const groupOf = (n) => (CLIP_GROUPS.find(([, re]) => re.test(n)) || ['Other'])[0];
+state.clipGroup = 'All';
+
+// The clips in the current group and matching the filter, in order (the list and the previous / next buttons use it)
+function visibleClips() {
+  const q = $('clipFilter').value.trim().toLowerCase();
+  return CLIP_NAMES.filter(n => (state.clipGroup === 'All' || groupOf(n) === state.clipGroup) && (!q || n.toLowerCase().includes(q)));
+}
+
 function renderClips() {
-  const q = $('clipFilter').value.trim().toLowerCase(), sel = $('clip');
+  const box = $('clipGroups'), sel = $('clip');
+  const names = ['All', ...CLIP_GROUPS.map(g => g[0]), 'Other'].filter(g => g === 'All' || CLIP_NAMES.some(n => groupOf(n) === g));
+  box.textContent = '';
+  for (const g of names) box.append(chip(g, g === state.clipGroup, () => { state.clipGroup = g; renderClips(); }));
+  const list = visibleClips();
   sel.textContent = '';
-  for (const n of CLIP_NAMES) {
-    if (q && !n.toLowerCase().includes(q)) continue;
+  for (const n of list) {
     const o = document.createElement('option'); o.value = n; o.textContent = n; o.selected = n === state.clip; sel.append(o);
   }
+  $('clipCount').textContent = `${list.length} clip${list.length === 1 ? '' : 's'}`;
 }
+
+// Steps to the previous or next clip in the visible list (wrapping round)
+function stepClip(dir) {
+  const list = visibleClips();
+  if (!list.length) return;
+  const i = list.indexOf(state.clip);
+  state.clip = list[(i + dir + list.length) % list.length];
+  state.t = 0; renderClips(); updateInfo();
+}
+
+// The body regions the size sliders are grouped under (each a collapsible section, so the list stays short)
+const REGIONS = [['Head & neck', ['head', 'neck']], ['Torso', ['chest', 'torso', 'shoulder', 'pelvis']], ['Arms', ['upperArm', 'forearm', 'hand']], ['Legs & feet', ['thigh', 'shin', 'foot']]];
+const openRegions = new Set();   // which regions are open, kept across redraws
 
 // The size sliders for the current mode. Each one writes into the edits (mesh) or the factors (figure) and updates the body.
 function renderSliders() {
@@ -250,22 +281,45 @@ function renderSliders() {
     }
     else { state.figure[id] = { ...state.figure[id], [k]: v }; rebuild(); }
   };
-  for (const p of list) {
-    const group = document.createElement('div'); group.className = 'part';
-    const h = document.createElement('h3'); h.textContent = p.label; group.append(h);
-    for (const [k, label] of [['length', 'Length'], ['width', 'Width'], ['depth', 'Depth'], ['height', 'Height']].filter(([k]) => keysOf(p).includes(k))) {
-      if (!p[k]) continue;
-      const [lo, hi] = p[k], row = document.createElement('label'); row.className = 'slider';
-      const out = document.createElement('output');
-      const input = document.createElement('input');
-      Object.assign(input, { type: 'range', min: lo, max: hi, step: 0.01, value: get(p.id, k) });
-      out.textContent = get(p.id, k).toFixed(2) + '×';
-      input.addEventListener('input', () => { set(p.id, k, +input.value); out.textContent = (+input.value).toFixed(2) + '×'; });
-      row.append((p.names?.[k] ?? label) + ' ', input, out); group.append(row);
+  // reset one part: its factors go back to 1
+  const resetPart = (id) => {
+    if (meshStyle) { for (const s of sides(id)) delete state.edits[s]; if (rig.mesh) applyMeshEdits(); else rebuild(); }
+    else { delete state.figure[id]; rebuild(); }
+    renderSliders();
+  };
+  const row = (p, k, label) => {
+    const [lo, hi] = p[k], r = document.createElement('div'); r.className = 'slider';
+    const range = Object.assign(document.createElement('input'), { type: 'range', min: lo, max: hi, step: 0.01, value: get(p.id, k) });
+    const num = Object.assign(document.createElement('input'), { type: 'number', min: lo, max: hi, step: 0.01, value: get(p.id, k).toFixed(2), className: 'num' });
+    const name = document.createElement('span'); name.textContent = p.names?.[k] ?? label;
+    const put = (v) => { set(p.id, k, v); range.value = v; num.value = v.toFixed(2); };
+    range.addEventListener('input', () => put(+range.value));
+    num.addEventListener('change', () => { const v = Math.min(hi, Math.max(lo, +num.value || 1)); put(v); });
+    r.append(name, range, num);
+    return r;
+  };
+  for (const [region, ids] of REGIONS) {
+    const parts = list.filter(p => ids.includes(p.id));
+    if (!parts.length) continue;
+    const details = document.createElement('details'); details.className = 'region';
+    details.open = openRegions.has(region);
+    details.addEventListener('toggle', () => { if (details.open) openRegions.add(region); else openRegions.delete(region); });
+    const summary = document.createElement('summary'); summary.textContent = region; details.append(summary);
+    for (const p of parts) {
+      const group = document.createElement('div'); group.className = 'part';
+      const head = document.createElement('div'); head.className = 'part-head';
+      const h = document.createElement('h3'); h.textContent = p.label;
+      const rst = document.createElement('button'); rst.type = 'button'; rst.className = 'mini'; rst.textContent = 'Reset';
+      rst.addEventListener('click', () => resetPart(p.id));
+      head.append(h, rst); group.append(head);
+      for (const [k, label] of [['length', 'Length'], ['width', 'Width'], ['depth', 'Depth'], ['height', 'Height']].filter(([k]) => keysOf(p).includes(k))) {
+        if (p[k]) group.append(row(p, k, label));
+      }
+      details.append(group);
     }
-    box.append(group);
+    box.append(details);
   }
-  const reset = document.createElement('button'); reset.type = 'button'; reset.className = 'reset'; reset.textContent = 'Reset sizes';
+  const reset = document.createElement('button'); reset.type = 'button'; reset.className = 'reset'; reset.textContent = 'Reset all sizes';
   reset.addEventListener('click', () => { if (meshStyle) { state.edits = {}; if (rig.mesh) applyMeshEdits(); else rebuild(); } else { state.figure = {}; rebuild(); } renderSliders(); });
   box.append(reset);
 }
@@ -298,6 +352,8 @@ function wirePanel() {
   $('modeMesh').addEventListener('click', () => setMode('mesh'));
   $('modeFigure').addEventListener('click', () => setMode('figure'));
   $('clipFilter').addEventListener('input', renderClips);
+  $('prevClip').addEventListener('click', () => stepClip(-1));
+  $('nextClip').addEventListener('click', () => stepClip(1));
   $('clip').addEventListener('change', e => { state.clip = e.target.value; state.t = 0; updateInfo(); });
   $('play').addEventListener('click', () => { state.playing = !state.playing; updateInfo(); });
   $('restart').addEventListener('click', () => { state.t = 0; updateInfo(); });
