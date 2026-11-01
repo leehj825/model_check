@@ -217,13 +217,18 @@ def main():
         for v in range(len(pos)):
             p = pos[v]
             if not (0.2 < p[1] < J['hips'][1] + 0.05): continue
-            if sw[v][np.isin(si[v], lower)].sum() < 0.5: continue
+            if sw[v][np.isin(si[v], lower + [ALL.index('torso')])].sum() < 0.5: continue   # the coat tails are often on the torso
             dL, dR = seg_dist(p, J['hipL'], J['ankL']), seg_dist(p, J['hipR'], J['ankR'])
             if min(dL, dR) < LEG_R or min(dL, dR) > COAT_R: continue
-            nearest = ALL.index('hipL' if dL < dR else 'hipR')
-            hem = float(np.clip((J['hips'][1] - p[1]) / 0.5, 0, 1))
-            w_leg = 0.5 + 0.3 * hem
-            si[v] = [nearest, hip_b, 0, 0]; sw[v] = [w_leg, 1 - w_leg, 0, 0]
+            side = 'L' if dL < dR else 'R'
+            # the joint of that leg beside the vertex: the hip above the knee, the knee above the ankle, the ankle at the hem
+            if p[1] > J['knee' + side][1] + 0.15:
+                si[v] = [ALL.index('hip' + side), hip_b, 0, 0]; w = 0.5 + 0.3 * float(np.clip((J['hips'][1] - p[1]) / 0.5, 0, 1))
+                sw[v] = [w, 1 - w, 0, 0]
+            elif p[1] > J['ank' + side][1] + 0.15:
+                si[v] = [ALL.index('knee' + side), ALL.index('hip' + side), 0, 0]; sw[v] = [0.7, 0.3, 0, 0]
+            else:
+                si[v] = [ALL.index('ank' + side), ALL.index('knee' + side), 0, 0]; sw[v] = [0.7, 0.3, 0, 0]
             moved += 1
         print('coat vertices following the legs:', moved)
         sw /= np.maximum(sw.sum(1, keepdims=True), 1e-9)
