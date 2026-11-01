@@ -1,6 +1,8 @@
 // CMF (common model file) v1: a rigged, skinned character in one file, for any game or tool.
 // This module has no dependencies, so it can be copied as it is into another project. The format is in docs/CMF.md.
 //
+// A static mesh (a building or prop) has no skeleton: no bones, joints or skin streams. Its header then has no bones.
+//
 // File layout: 'CMF1' | u32 version | u32 header length | header (UTF-8 JSON) | binary data
 // The header gives the bones, their parents and rest joints, and where each binary stream and texture is (byte offset and
 // length from the start of the binary data). All numbers are little-endian.
@@ -42,6 +44,7 @@ export function encodeCmf(model) {
   const streams = {};
   for (const [name, spec] of Object.entries(STREAMS)) {
     const src = model[name];
+    if (!src) continue;                        // a static mesh (a prop) has no skin streams
     const data = ARRAY[spec.type].from(src);
     const bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
     streams[name] = { type: spec.type, per: spec.per, count: data.length / spec.per, offset: place(bytes.slice()), length: bytes.byteLength };

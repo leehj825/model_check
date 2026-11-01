@@ -1171,3 +1171,7 @@ export function buildDeepwardHero() {
   }
   return { root: c.root, hips: c.j.hips, j, hipsRest: hipsY };
 }
+
+// The creatures for the viewer: the game's own spider, wolf, boar and mimic, with the game's own motion (animateCreature)
+export const buildCreature = (kind) => Rig.build(kind, {});
+export const animateCreature = (rig, st, dt) => Rig.animate(rig, st, dt);

@@ -36,6 +36,12 @@ python3 tools/convert_glb.py path/to/model.glb <name> --out data/characters
 
 Conventions: a skinned mesh with a Mixamo-style skeleton (Hips, Spine, Neck, Left/RightArm, ForeArm, Hand, UpLeg, Leg, Foot). Feet at y = 0, facing +Z, Left = +x. The arms are turned to hang straight down, and the height is set with `--height` (default 1.8 m).
 
+## Creatures and props
+
+- **Built in code > Spider, Wolf, Boar, Mimic (Deepward):** the game's own creature builders and motion (`src/builders/deepward.js`). Play makes them move, pause makes them idle.
+- **Props:** the Nightfall Settlement buildings and structures (well, blacksmith, archery range, tent, tree, campfire, fence, wall), static, from `data/props/structures.js` (`src/props.js`). They can be exported as static `.cmf` files.
+- Not yet: a general four-legged rig that takes the humanoid clips.
+
 ## Android debug APK
 
 `android/` wraps the viewer in a full-screen WebView (the files at the repository root are copied into the APK when it is built). The workflow `.github/workflows/android-debug.yml` builds a debug APK on pushes and pull requests that touch the viewer or `android/`, and on demand (Actions > Android debug APK > Run workflow). Download the APK from the run's **model-check-debug-apk** artifact and install it on a phone. The app's id is `io.github.leehj825.modelcheck`, with `.debug` added for the debug build. The file picker in the WebView opens the phone's files, so GLB and .cmf files can be loaded on the device.

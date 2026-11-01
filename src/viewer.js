@@ -8,6 +8,8 @@ import { compile, sample } from './mocap.js';
 import { buildFigure, PARTS, PRESETS } from './figure.js';
 import { convertGlb, jpegTexture, blankTexture } from './glb.js';
 import { encodeCmf, decodeCmf, cmfToDataset } from './cmf.js';
+import { buildCreature, animateCreature } from './builders/deepward.js';
+import { PROPS, buildProp } from './props.js';
 import { BUILDERS, buildBuilt } from './builders/index.js';
 import { addHandPieces, DEFAULT_HAND } from './builders/hands.js';
 import crew from '../data/nexus/models.js';
@@ -44,6 +46,11 @@ let uploads = 0;
 
 // Saves the selected custom model as a .cmf file (the edited sizes and the current mesh, with its rig and textures)
 function exportCmf() {
+  if (state.mode === 'props') {
+    const g = rig.propMesh.geometry, { prop } = rig;
+    const bytes = encodeCmf({ name: prop.label, nv: prop.nv, nt: g.index.count / 3, position: g.attributes.position.array, normal: g.attributes.normal.array, uv: g.attributes.uv.array, index: g.index.array, textures: { base: prop.texture } });
+    return saveBytes(bytes, `${prop.label}.cmf`);
+  }
   if (state.mode !== 'mesh' || !rig.mesh) return;
   const char = rig.char, meta = DATA[state.kind].meta[state.kind], name = NAMES[state.kind] || state.kind;
   const bytes = encodeCmf({
@@ -53,8 +60,12 @@ function exportCmf() {
     skinIndex: char.skinIndex, skinWeight: char.skinWeight, index: char.index,
     textures: { base: meta.base, emissive: meta.emissive },
   });
+  saveBytes(bytes, `${name}.cmf`);
+}
+
+function saveBytes(bytes, filename) {
   const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
-  const a = Object.assign(document.createElement('a'), { href: url, download: `${name}.cmf` });
+  const a = Object.assign(document.createElement('a'), { href: url, download: filename });
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
@@ -77,7 +88,7 @@ const MESH_PARTS = [
 ];
 const sides = id => (['torso', 'neck', 'head', 'chest'].includes(id) ? [id] : [id + 'L', id + 'R']);
 
-const state = { mode: 'mesh', kind: 'ruen', preset: 'default', clip: 'idle', t: 0, playing: true, speed: 1, loop: true, bones: false, wire: false, edits: {}, figure: {} };
+const state = { mode: 'mesh', kind: 'ruen', preset: 'default', prop: 'well', clip: 'idle', t: 0, playing: true, speed: 1, loop: true, bones: false, wire: false, edits: {}, figure: {} };
 let rig = null, yaw = 0.5, pitch = 0.2, dist = 4.2;
 const target = new THREE.Vector3(0, 0.9, 0);
 
@@ -107,7 +118,7 @@ function makeOverlay() {
 }
 const pa = new THREE.Vector3(), pb = new THREE.Vector3();
 function updateOverlay() {
-  if (!overlay || !rig) return;
+  if (!overlay || !rig || rig.static || rig.creature) return;
   const pts = overlay.geometry.attributes.position;
   let i = 0;
   for (const b of BONES) {
@@ -168,11 +179,14 @@ function rebuild() {
   const preset = PRESETS[state.preset];
   useClips(state.mode === 'mesh' ? 'nexus' : (preset.clips || 'nexus'));
   if (state.mode === 'mesh') rig = buildMeshRig();
+  else if (state.mode === 'props') rig = buildProp(state.prop);
+  else if (preset.creature) { rig = buildCreature(preset.creature); rig.creature = true; }
   else if (preset.builder) rig = buildBuilt(preset.builder, BUILDERS[preset.builder].deform ? state.edits : state.figure);
   else rig = addHandPieces(buildFigure(state.figure, preset), preset.colours?.skin ?? 0x8fa0bb, DEFAULT_HAND);
   scene.add(rig.root);
   if (rig.mesh) applyMeshEdits();
   makeOverlay();
+  overlay.visible = state.bones && !rig.static && !rig.creature;
   setWire(state.wire);
   updateOverlay();
 }
@@ -220,6 +234,10 @@ function renderKinds() {
 
 function renderPresets() {
   const box = $('presets'); box.textContent = '';
+  if (state.mode === 'props') {
+    for (const [id, label] of Object.entries(PROPS)) box.append(chip(label, id === state.prop, () => { state.prop = id; rebuild(); renderPresets(); updateInfo(); }));
+    return;
+  }
   for (const [id, p] of Object.entries(PRESETS)) box.append(chip(p.label, id === state.preset, () => { state.preset = id; state.figure = {}; rebuild(); renderPresets(); renderClips(); renderSliders(); updateInfo(); }));
 }
 
@@ -266,6 +284,11 @@ const openRegions = new Set();   // which regions are open, kept across redraws
 // The size sliders for the current mode. Each one writes into the edits (mesh) or the factors (figure) and updates the body.
 function renderSliders() {
   const box = $('sliders'); box.textContent = '';
+  if (state.mode === 'props' || PRESETS[state.preset].creature && state.mode === 'figure') {
+    const n = document.createElement('p'); n.className = 'note';
+    n.textContent = state.mode === 'props' ? 'Buildings are fixed, as the game builds them.' : 'Creatures are fixed, as the game builds them.';
+    box.append(n); return;
+  }
   // Custom meshes and the deformable built figures take the custom mesh's sliders; the stranger has its own.
   const deformed = state.mode === 'figure' && !!PRESETS[state.preset].builder && !!BUILDERS[PRESETS[state.preset].builder].deform;
   const meshStyle = state.mode === 'mesh' || deformed;
@@ -328,22 +351,28 @@ function renderModes() {
   $('modeMesh').classList.toggle('on', state.mode === 'mesh');
   $('modeFigure').classList.toggle('on', state.mode === 'figure');
   $('kinds').hidden = state.mode !== 'mesh';
-  $('exportCmf').hidden = state.mode !== 'mesh';
-  $('presets').hidden = state.mode !== 'figure';
-  $('presetsHead').hidden = state.mode !== 'figure';
+  $('presets').hidden = state.mode !== 'figure' && state.mode !== 'props';
+  $('presetsHead').hidden = state.mode === 'mesh';
+  $('presetsHead').textContent = state.mode === 'props' ? 'Props' : 'Body';
+  $('modeProps').classList.toggle('on', state.mode === 'props');
+  $('exportCmf').hidden = state.mode !== 'mesh' && state.mode !== 'props';
   $('modeNote').textContent = state.mode === 'mesh'
     ? 'Custom meshes from the Nexus crew. Sizes blend the skin, so big changes stretch the mesh.'
-    : 'A figure built in code from primitives. Sizes rebuild the body, so it never stretches.';
+    : state.mode === 'props'
+      ? 'Buildings and structures from Nightfall Settlement. They are static: no sizes or motion.'
+      : PRESETS[state.preset].creature
+        ? 'A creature from Deepward, moving with its own code. Play makes it move; pause makes it idle.'
+        : 'A figure built in code from primitives. Sizes rebuild the body, so it never stretches.';
 }
 
 function setMode(m) {
   if (state.mode === m) return;
-  state.mode = m; rebuild(); renderModes(); renderSliders(); updateInfo();
+  state.mode = m; rebuild(); renderModes(); renderPresets(); renderSliders(); updateInfo();
 }
 
 function updateInfo() {
   const c = CLIPS[state.clip];
-  $('info').textContent = `${state.mode === 'mesh' ? (NAMES[state.kind] || state.kind) : PRESETS[state.preset].label} · ${state.clip} · ${state.t.toFixed(2)} / ${c ? c.d.toFixed(2) : '0'} s`;
+  $('info').textContent = `${state.mode === 'mesh' ? (NAMES[state.kind] || state.kind) : state.mode === 'props' ? PROPS[state.prop] : PRESETS[state.preset].label}${PRESETS[state.preset].creature && state.mode !== 'props' ? ' · ' + (state.playing ? 'move' : 'idle') : state.mode === 'props' ? '' : ' · ' + state.clip} · ${state.t.toFixed(2)} / ${c ? c.d.toFixed(2) : '0'} s`;
   if (c) { $('scrub').max = c.d; $('scrub').value = Math.min(state.t, c.d); }
   $('play').textContent = state.playing ? '❚❚ Pause' : '▶ Play';
 }
@@ -351,6 +380,7 @@ function updateInfo() {
 function wirePanel() {
   $('modeMesh').addEventListener('click', () => setMode('mesh'));
   $('modeFigure').addEventListener('click', () => setMode('figure'));
+  $('modeProps').addEventListener('click', () => setMode('props'));
   $('clipFilter').addEventListener('input', renderClips);
   $('prevClip').addEventListener('click', () => stepClip(-1));
   $('nextClip').addEventListener('click', () => stepClip(1));
@@ -420,7 +450,11 @@ function wireCamera() {
 let last = performance.now();
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
-  if (rig) { pose(dt); updateOverlay(); updateInfo(); }
+  if (rig) {
+    if (rig.creature) animateCreature(rig, { mode: state.playing ? 'move' : 'idle', speed: 1 }, dt);
+    else if (!rig.static) { pose(dt); updateOverlay(); }
+    updateInfo();
+  }
   placeCamera();
   renderer.render(scene, camera);
   requestAnimationFrame(frame);
