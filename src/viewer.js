@@ -6,6 +6,7 @@ import { decode } from './models.js';
 import { editLimbs } from './limbs.js';
 import { compile, sample } from './mocap.js';
 import { buildFigure, PARTS, PRESETS } from './figure.js';
+import { convertGlb, jpegTexture, blankTexture } from './glb.js';
 import { BUILDERS, buildBuilt } from './builders/index.js';
 import { addHandPieces, DEFAULT_HAND } from './builders/hands.js';
 import crew from '../data/nexus/models.js';
@@ -37,7 +38,8 @@ function useClips(name) {
 }
 // The custom meshes: the Nexus crew, and the converted models (each in its own data file, from tools/convert_glb.py)
 const DATA = { ...Object.fromEntries(Object.keys(crew.meta).map(k => [k, crew])), yuna, kyle, player, ruen, ceo, enforcer, medieval_knight: knight, medieval_man: man };
-const KINDS = Object.keys(DATA);
+let KINDS = Object.keys(DATA);
+let uploads = 0;
 const NAMES = { ruen: 'Ruen', kyle: 'Kyle', yuna: 'Yuna', player: 'Jin', husk: 'Husk', brute: 'Husk Brute', loader: 'Loader Mech', enforcer: 'Enforcer', ceo: 'The CEO', medieval_knight: 'Medieval knight', medieval_man: 'Medieval man' };
 // Custom-mesh sliders: one per body part. Parts with two sides apply to both (the torso, neck, head and chest have one).
 // linked: the length and the width move together (the hips: their overall width, with no length of their own).
@@ -284,6 +286,23 @@ function wirePanel() {
   $('scrub').addEventListener('input', e => { state.playing = false; state.t = +e.target.value; updateInfo(); });
   $('bones').addEventListener('change', e => { state.bones = e.target.checked; if (overlay) overlay.visible = state.bones; });
   $('wire').addEventListener('change', e => setWire(e.target.checked));
+  $('glbFile').addEventListener('change', async e => {
+    const file = e.target.files[0]; if (!file) return;
+    const status = $('glbStatus');
+    status.textContent = `Converting ${file.name}...`;
+    try {
+      const key = 'upload' + (++uploads);
+      DATA[key] = await convertGlb(await file.arrayBuffer(), key, { height: 1.8, texture: { encode: jpegTexture, blank: blankTexture } });
+      NAMES[key] = file.name.replace(/\.glb$/i, '');
+      KINDS = [...KINDS, key];
+      state.mode = 'mesh'; state.kind = key;
+      rebuild(); renderKinds(); renderModes(); renderSliders(); updateInfo();
+      status.textContent = `Loaded ${file.name}`;
+    } catch (err) {
+      status.textContent = `Could not load ${file.name}: ${err.message}`;
+    }
+    e.target.value = '';
+  });
 }
 
 // ------------------------------------------------------------------ camera and loop

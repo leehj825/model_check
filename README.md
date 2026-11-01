@@ -36,6 +36,10 @@ python3 tools/convert_glb.py path/to/model.glb <name> --out data/characters
 
 Conventions: a skinned mesh with a Mixamo-style skeleton (Hips, Spine, Neck, Left/RightArm, ForeArm, Hand, UpLeg, Leg, Foot). Feet at y = 0, facing +Z, Left = +x. The arms are turned to hang straight down, and the height is set with `--height` (default 1.8 m).
 
+## Loading a GLB in the viewer
+
+In custom mode, "Load a GLB model" takes a rigged (skinned) `.glb` file and converts it in the browser (`src/glb.js`, the same conversion as `tools/convert_glb.py`). The model is then listed and can be sized and animated like the others. It is kept only for the page's session: reloading the page clears it.
+
 ## Converted models
 
 The Nexus crew Ruen, Kyle, Yuna, Jin (`player`), The CEO and Enforcer are converted from their source GLB files (`data/characters/*.js`) and replace the baked data for those keys. Husk, Husk Brute and Loader Mech stay on the baked data. The built-in figures each get a thumb and a block for the other four fingers on each hand (`src/builders/hands.js`).
