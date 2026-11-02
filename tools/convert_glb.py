@@ -130,6 +130,7 @@ def main():
     ap.add_argument('--height', type=float, default=1.8, help='metres, feet to the top of the head')
     ap.add_argument('--remove-yellow', action='store_true', help='drop the triangles that are all yellow in the texture (an ornament that would swing with the leg)')
     ap.add_argument('--coat-legs', action='store_true', help='the coat in front of and between the legs (below the hips) is shared equally by both legs, so it does not pass through one')
+    ap.add_argument('--coat-hug', type=float, default=0.7, help='how close the coat comes to the legs (0 = touching, 1 = unchanged)')
     ap.add_argument('--yaw', type=float, default=0, help='degrees to turn the model about the vertical axis first (for a model that faces +x)')
     args = ap.parse_args()
 
@@ -207,7 +208,9 @@ def main():
     if args.coat_legs:
         # the coat: the lower-body skin lying outside both legs (not within the leg's radius of its hip-to-ankle line). Each coat
         # vertex follows its nearer leg (more at the hem) and the hips, so the coat bends with the legs and the thighs keep their skin.
-        LEG_R, COAT_R = 0.13, 0.45
+        # the leg's skin radius and the coat's clearance from it, thigh and shin (blended across the knee): the coat round the
+        # shin is as wide as, or a little wider than, round the thigh
+        THIGH_SKIN, THIGH_CLEAR, SHIN_SKIN, SHIN_CLEAR, COAT_R, COAT_HUG = 0.12, 0.23, 0.085, 0.23, 0.45, args.coat_hug
         hip_b = ALL.index('hips')
         def seg_dist(p, a, b):
             ab = b - a; t = np.clip(np.dot(p - a, ab) / max(np.dot(ab, ab), 1e-9), 0, 1)
@@ -219,16 +222,42 @@ def main():
             if not (0.2 < p[1] < J['hips'][1] + 0.05): continue
             if sw[v][np.isin(si[v], lower + [ALL.index('torso')])].sum() < 0.5: continue   # the coat tails are often on the torso
             dL, dR = seg_dist(p, J['hipL'], J['ankL']), seg_dist(p, J['hipR'], J['ankR'])
-            if min(dL, dR) < LEG_R or min(dL, dR) > COAT_R: continue
             side = 'L' if dL < dR else 'R'
-            # the joint of that leg beside the vertex: the hip above the knee, the knee above the ankle, the ankle at the hem
-            if p[1] > J['knee' + side][1] + 0.15:
-                si[v] = [ALL.index('hip' + side), hip_b, 0, 0]; w = 0.5 + 0.3 * float(np.clip((J['hips'][1] - p[1]) / 0.5, 0, 1))
-                sw[v] = [w, 1 - w, 0, 0]
-            elif p[1] > J['ank' + side][1] + 0.15:
-                si[v] = [ALL.index('knee' + side), ALL.index('hip' + side), 0, 0]; sw[v] = [0.7, 0.3, 0, 0]
-            else:
-                si[v] = [ALL.index('ank' + side), ALL.index('knee' + side), 0, 0]; sw[v] = [0.7, 0.3, 0, 0]
+            wt = float(np.clip((p[1] - (J['knee' + side][1] - 0.1)) / 0.2, 0, 1))  # 1 above the knee (thigh), 0 below (shin)
+            skin = SHIN_SKIN + (THIGH_SKIN - SHIN_SKIN) * wt
+            clear = SHIN_CLEAR + (THIGH_CLEAR - SHIN_CLEAR) * wt
+            if min(dL, dR) < skin or min(dL, dR) > COAT_R: continue
+            # hug the leg: the coat's distance from the leg line is pulled in (COAT_HUG of the way), so the coat sits close
+            # to the leg and moves with it instead of flaring out
+            a_, b_ = J['hip' + side], J['ank' + side]
+            ab = b_ - a_
+            t = float(np.clip(np.dot(p - a_, ab) / max(np.dot(ab, ab), 1e-9), 0, 1))
+            q = a_ + t * ab
+            off = np.array([p[0] - q[0], 0.0, p[2] - q[2]])
+            dh = float(np.linalg.norm(off))
+            if dh > clear:
+                pulled = clear + (dh - clear) * COAT_HUG
+                p = pos[v] = np.array([q[0] + off[0] / dh * pulled, p[1], q[2] + off[2] / dh * pulled])
+            # cloth-like weights: the coat's skin overlaps the hip, knee and ankle of both legs, each share falling off smoothly
+            # with the height along the leg and with the distance to each leg, so the coat bends over the knee instead of snapping
+            # to one joint. The hips keep a small share so the coat stays hung from the waist.
+            names, weights = [], []
+            ds = {sd: seg_dist(p, J['hip' + sd], J['ank' + sd]) for sd in 'LR'}
+            side_w = {sd: float(np.exp(-ds[sd] / 0.08)) for sd in 'LR'}
+            total_side = sum(side_w.values())
+            for sd in 'LR':
+                hip_y, ank_y, knee_y = J['hip' + sd][1], J['ank' + sd][1], J['knee' + sd][1]
+                ty = (p[1] - ank_y) / max(hip_y - ank_y, 1e-6)
+                tk = (knee_y - ank_y) / max(hip_y - ank_y, 1e-6)
+                gw = {'hip': np.exp(-((ty - 1) / 0.35) ** 2), 'knee': np.exp(-((ty - tk) / 0.35) ** 2), 'ank': np.exp(-(ty / 0.35) ** 2)}
+                gt = sum(gw.values()) + 1e-9
+                for part, val in gw.items():
+                    names.append(part + sd); weights.append(0.75 * side_w[sd] / total_side * val / gt)
+            names.append('hips'); weights.append(0.25)
+            order = sorted(range(len(names)), key=lambda k: -weights[k])[:4]
+            wsum_ = sum(weights[k] for k in order)
+            si[v] = [ALL.index(names[k]) for k in order] + [0] * (4 - len(order))
+            sw[v] = [weights[k] / wsum_ for k in order] + [0] * (4 - len(order))
             moved += 1
         print('coat vertices following the legs:', moved)
         sw /= np.maximum(sw.sum(1, keepdims=True), 1e-9)

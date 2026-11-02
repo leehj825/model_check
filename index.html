@@ -29,6 +29,13 @@
   input[type="text"], select { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; width: 100%; }
   h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 18px 0 8px; }
   h3 { font-size: 13px; margin: 10px 0 4px; }
+  details.region { border-top: 1px solid var(--line); padding: 6px 0; }
+  details.region > summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
+  .part-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .part-head h3 { margin: 6px 0 2px; }
+  button.mini { padding: 2px 8px; font-size: 12px; }
+  .slider { grid-template-columns: minmax(84px, auto) 1fr 64px; }
+  .slider input.num { width: 64px; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 3px 4px; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; }
   .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
   .note { color: var(--muted); font-size: 12px; margin: 6px 0 0; }
@@ -52,20 +59,25 @@
   <div class="modes">
     <button type="button" id="modeMesh" class="on">Custom mesh</button>
     <button type="button" id="modeFigure">Built in code</button>
+    <button type="button" id="modeProps">Props</button>
   </div>
 </header>
 <main>
   <aside>
     <p class="note" id="modeNote"></p>
     <div id="kinds" class="chips"></div>
-    <p class="note"><label>Load a GLB model: <input type="file" id="glbFile" accept=".glb,model/gltf-binary"></label></p>
+    <p class="note"><label>Load a GLB or .cmf model: <input type="file" id="glbFile" accept=".glb,.cmf,model/gltf-binary"></label></p>
     <p class="note" id="glbStatus"></p>
+    <div class="row"><input type="text" id="exportName" placeholder="File name" aria-label="File name" style="flex:1;min-width:120px"><button type="button" id="exportCmf" hidden>Export .cmf</button></div>
     <h2 id="presetsHead" hidden>Body</h2>
     <div id="presets" class="chips" hidden></div>
 
     <h2>Clips</h2>
     <input type="text" id="clipFilter" placeholder="Filter clips">
-    <select id="clip" size="10" style="margin-top:6px"></select>
+    <div id="clipGroups" class="chips" style="margin-top:6px"></div>
+    <div class="row"><span class="note" id="clipCount"></span></div>
+    <select id="clip" size="8"></select>
+    <div class="row"><button type="button" id="prevClip">◀ Previous</button><button type="button" id="nextClip">Next ▶</button></div>
     <div class="row">
       <button type="button" id="play">❚❚ Pause</button>
       <button type="button" id="restart">Restart</button>

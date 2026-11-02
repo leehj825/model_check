@@ -7,6 +7,9 @@ import { editLimbs } from './limbs.js';
 import { compile, sample } from './mocap.js';
 import { buildFigure, PARTS, PRESETS } from './figure.js';
 import { convertGlb, jpegTexture, blankTexture } from './glb.js';
+import { encodeCmf, decodeCmf, cmfToDataset } from './cmf.js';
+import { buildCreature, animateCreature } from './builders/deepward.js';
+import { PROPS, buildProp, buildPropFromModel } from './props.js';
 import { BUILDERS, buildBuilt } from './builders/index.js';
 import { addHandPieces, DEFAULT_HAND } from './builders/hands.js';
 import crew from '../data/nexus/models.js';
@@ -40,6 +43,69 @@ function useClips(name) {
 const DATA = { ...Object.fromEntries(Object.keys(crew.meta).map(k => [k, crew])), yuna, kyle, player, ruen, ceo, enforcer, medieval_knight: knight, medieval_man: man };
 let KINDS = Object.keys(DATA);
 let uploads = 0;
+// Custom models kept in the code (data/characters): loaded when the page starts, and listed with the others
+const BUILT_IN_CMF = ['rogue_cape.cmf'];
+async function loadBuiltIns() {
+  for (const file of BUILT_IN_CMF) {
+    const key = file.replace(/\.cmf$/i, '');
+    try {
+      const model = decodeCmf(await (await fetch('data/characters/' + file)).arrayBuffer());
+      DATA[key] = cmfToDataset(model, key);
+      NAMES[key] = model.name;
+      if (!KINDS.includes(key)) KINDS = [...KINDS, key];
+    } catch (err) {
+      console.warn(`could not load ${file}: ${err.message}`);
+    }
+  }
+  renderKinds();
+}
+const USER_PROPS = {};   // static .cmf files opened in the app, by key
+const propLabel = (k) => USER_PROPS[k]?.name || PROPS[k] || k;
+
+// Saves the selected custom model as a .cmf file (the edited sizes and the current mesh, with its rig and textures)
+function exportCmf() {
+  if (state.mode === 'props') {
+    const g = rig.propMesh.geometry, { prop } = rig;
+    const bytes = encodeCmf({ name: prop.label, nv: prop.nv, nt: g.index.count / 3, position: g.attributes.position.array, normal: g.attributes.normal.array, uv: g.attributes.uv.array, index: g.index.array, textures: { base: prop.texture } });
+    return saveBytes(bytes, exportFileName(prop.label));
+  }
+  if (state.mode !== 'mesh' || !rig.mesh) return;
+  const char = rig.char, meta = DATA[state.kind].meta[state.kind], name = NAMES[state.kind] || state.kind;
+  const bytes = encodeCmf({
+    name, bones: char.bones, parents: Object.fromEntries(char.bones.map(b => [b, PARENT[b] ?? null])),
+    joints: rig.editedJoints || char.joints, headTop: char.headTop, nv: char.nv, nt: char.nt,
+    position: rig.mesh.geometry.attributes.position.array, normal: char.nor, uv: char.uv,
+    skinIndex: char.skinIndex, skinWeight: char.skinWeight, index: char.index,
+    textures: { base: meta.base, emissive: meta.emissive },
+  });
+  saveBytes(bytes, exportFileName(name));
+}
+
+// The file name the user typed, cleaned for a file system, with .cmf at the end
+function exportFileName(fallback) {
+  const typed = $('exportName').value.replace(/[\\/:*?"<>|\x00-\x1f]/g, '').trim() || fallback;
+  return /\.cmf$/i.test(typed) ? typed : typed + '.cmf';
+}
+
+function saveBytes(data, filename) {
+  const bytes = data instanceof ArrayBuffer ? new Uint8Array(data) : data;
+  if (window.AndroidSave) {                             // the Android app saves the file to Downloads itself, in chunks
+    window.AndroidSave.begin();
+    const CHUNK = 0x30000;
+    for (let i = 0; i < bytes.length; i += CHUNK) {
+      const part = bytes.subarray(i, i + CHUNK);
+      let text = '';
+      for (let j = 0; j < part.length; j += 0x8000) text += String.fromCharCode.apply(null, part.subarray(j, j + 0x8000));
+      window.AndroidSave.append(btoa(text));
+    }
+    window.AndroidSave.end(filename);
+    return;
+  }
+  const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
+  const a = Object.assign(document.createElement('a'), { href: url, download: filename });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 const NAMES = { ruen: 'Ruen', kyle: 'Kyle', yuna: 'Yuna', player: 'Jin', husk: 'Husk', brute: 'Husk Brute', loader: 'Loader Mech', enforcer: 'Enforcer', ceo: 'The CEO', medieval_knight: 'Medieval knight', medieval_man: 'Medieval man' };
 // Custom-mesh sliders: one per body part. Parts with two sides apply to both (the torso, neck, head and chest have one).
 // linked: the length and the width move together (the hips: their overall width, with no length of their own).
@@ -59,7 +125,7 @@ const MESH_PARTS = [
 ];
 const sides = id => (['torso', 'neck', 'head', 'chest'].includes(id) ? [id] : [id + 'L', id + 'R']);
 
-const state = { mode: 'mesh', kind: 'ruen', preset: 'default', clip: 'idle', t: 0, playing: true, speed: 1, loop: true, bones: false, wire: false, edits: {}, figure: {} };
+const state = { mode: 'mesh', kind: 'ruen', preset: 'default', prop: 'well', clip: 'idle', t: 0, playing: true, speed: 1, loop: true, bones: false, wire: false, edits: {}, figure: {} };
 let rig = null, yaw = 0.5, pitch = 0.2, dist = 4.2;
 const target = new THREE.Vector3(0, 0.9, 0);
 
@@ -89,7 +155,7 @@ function makeOverlay() {
 }
 const pa = new THREE.Vector3(), pb = new THREE.Vector3();
 function updateOverlay() {
-  if (!overlay || !rig) return;
+  if (!overlay || !rig || rig.static || rig.creature) return;
   const pts = overlay.geometry.attributes.position;
   let i = 0;
   for (const b of BONES) {
@@ -141,6 +207,7 @@ function applyMeshEdits() {
   rig.root.updateMatrixWorld(true);
   rig.mesh.bind(new THREE.Skeleton(rig.bones.map(b => rig.j[b])));
   rig.hipsRest = joints.hips[1];
+  rig.editedJoints = joints;
 }
 
 // Built figures are rebuilt from the sizes; the viewer keeps the wireframe setting
@@ -149,11 +216,15 @@ function rebuild() {
   const preset = PRESETS[state.preset];
   useClips(state.mode === 'mesh' ? 'nexus' : (preset.clips || 'nexus'));
   if (state.mode === 'mesh') rig = buildMeshRig();
+  else if (state.mode === 'props') rig = USER_PROPS[state.prop] ? buildPropFromModel(USER_PROPS[state.prop], state.prop) : buildProp(state.prop);
+  else if (preset.creature) { rig = buildCreature(preset.creature); rig.creature = true; }
   else if (preset.builder) rig = buildBuilt(preset.builder, BUILDERS[preset.builder].deform ? state.edits : state.figure);
   else rig = addHandPieces(buildFigure(state.figure, preset), preset.colours?.skin ?? 0x8fa0bb, DEFAULT_HAND);
   scene.add(rig.root);
   if (rig.mesh) applyMeshEdits();
   makeOverlay();
+  overlay.visible = state.bones && !rig.static && !rig.creature;
+  $('exportName').value = rig.static ? (rig.prop.label || '') : (NAMES[state.kind] || state.kind);
   setWire(state.wire);
   updateOverlay();
 }
@@ -201,21 +272,61 @@ function renderKinds() {
 
 function renderPresets() {
   const box = $('presets'); box.textContent = '';
+  if (state.mode === 'props') {
+    for (const [id, label] of [...Object.entries(PROPS), ...Object.entries(USER_PROPS).map(([k, m]) => [k, m.name])]) box.append(chip(label, id === state.prop, () => { state.prop = id; rebuild(); renderPresets(); updateInfo(); }));
+    return;
+  }
   for (const [id, p] of Object.entries(PRESETS)) box.append(chip(p.label, id === state.preset, () => { state.preset = id; state.figure = {}; rebuild(); renderPresets(); renderClips(); renderSliders(); updateInfo(); }));
 }
 
+// Clip groups, by name (the first that matches), so the list can be narrowed to one kind of motion
+const CLIP_GROUPS = [
+  ['Idle & rest', /^(idle|kneel|seatWork|pullPlant|plant)/], ['Magic', /^mg/], ['Greatsword', /^gs/], ['Brawl', /^brawl/],
+  ['Locomotion', /^(walk|run|strafe)/], ['Combat', /^(attack|slash|kick|block|impact|die|dive|dodge|shoot)/],
+];
+const groupOf = (n) => (CLIP_GROUPS.find(([, re]) => re.test(n)) || ['Other'])[0];
+state.clipGroup = 'All';
+
+// The clips in the current group and matching the filter, in order (the list and the previous / next buttons use it)
+function visibleClips() {
+  const q = $('clipFilter').value.trim().toLowerCase();
+  return CLIP_NAMES.filter(n => (state.clipGroup === 'All' || groupOf(n) === state.clipGroup) && (!q || n.toLowerCase().includes(q)));
+}
+
 function renderClips() {
-  const q = $('clipFilter').value.trim().toLowerCase(), sel = $('clip');
+  const box = $('clipGroups'), sel = $('clip');
+  const names = ['All', ...CLIP_GROUPS.map(g => g[0]), 'Other'].filter(g => g === 'All' || CLIP_NAMES.some(n => groupOf(n) === g));
+  box.textContent = '';
+  for (const g of names) box.append(chip(g, g === state.clipGroup, () => { state.clipGroup = g; renderClips(); }));
+  const list = visibleClips();
   sel.textContent = '';
-  for (const n of CLIP_NAMES) {
-    if (q && !n.toLowerCase().includes(q)) continue;
+  for (const n of list) {
     const o = document.createElement('option'); o.value = n; o.textContent = n; o.selected = n === state.clip; sel.append(o);
   }
+  $('clipCount').textContent = `${list.length} clip${list.length === 1 ? '' : 's'}`;
 }
+
+// Steps to the previous or next clip in the visible list (wrapping round)
+function stepClip(dir) {
+  const list = visibleClips();
+  if (!list.length) return;
+  const i = list.indexOf(state.clip);
+  state.clip = list[(i + dir + list.length) % list.length];
+  state.t = 0; renderClips(); updateInfo();
+}
+
+// The body regions the size sliders are grouped under (each a collapsible section, so the list stays short)
+const REGIONS = [['Head & neck', ['head', 'neck']], ['Torso', ['chest', 'torso', 'shoulder', 'pelvis']], ['Arms', ['upperArm', 'forearm', 'hand']], ['Legs & feet', ['thigh', 'shin', 'foot']]];
+const openRegions = new Set();   // which regions are open, kept across redraws
 
 // The size sliders for the current mode. Each one writes into the edits (mesh) or the factors (figure) and updates the body.
 function renderSliders() {
   const box = $('sliders'); box.textContent = '';
+  if (state.mode === 'props' || PRESETS[state.preset].creature && state.mode === 'figure') {
+    const n = document.createElement('p'); n.className = 'note';
+    n.textContent = state.mode === 'props' ? 'Buildings are fixed, as the game builds them.' : 'Creatures are fixed, as the game builds them.';
+    box.append(n); return;
+  }
   // Custom meshes and the deformable built figures take the custom mesh's sliders; the stranger has its own.
   const deformed = state.mode === 'figure' && !!PRESETS[state.preset].builder && !!BUILDERS[PRESETS[state.preset].builder].deform;
   const meshStyle = state.mode === 'mesh' || deformed;
@@ -231,22 +342,45 @@ function renderSliders() {
     }
     else { state.figure[id] = { ...state.figure[id], [k]: v }; rebuild(); }
   };
-  for (const p of list) {
-    const group = document.createElement('div'); group.className = 'part';
-    const h = document.createElement('h3'); h.textContent = p.label; group.append(h);
-    for (const [k, label] of [['length', 'Length'], ['width', 'Width'], ['depth', 'Depth'], ['height', 'Height']].filter(([k]) => keysOf(p).includes(k))) {
-      if (!p[k]) continue;
-      const [lo, hi] = p[k], row = document.createElement('label'); row.className = 'slider';
-      const out = document.createElement('output');
-      const input = document.createElement('input');
-      Object.assign(input, { type: 'range', min: lo, max: hi, step: 0.01, value: get(p.id, k) });
-      out.textContent = get(p.id, k).toFixed(2) + '×';
-      input.addEventListener('input', () => { set(p.id, k, +input.value); out.textContent = (+input.value).toFixed(2) + '×'; });
-      row.append((p.names?.[k] ?? label) + ' ', input, out); group.append(row);
+  // reset one part: its factors go back to 1
+  const resetPart = (id) => {
+    if (meshStyle) { for (const s of sides(id)) delete state.edits[s]; if (rig.mesh) applyMeshEdits(); else rebuild(); }
+    else { delete state.figure[id]; rebuild(); }
+    renderSliders();
+  };
+  const row = (p, k, label) => {
+    const [lo, hi] = p[k], r = document.createElement('div'); r.className = 'slider';
+    const range = Object.assign(document.createElement('input'), { type: 'range', min: lo, max: hi, step: 0.01, value: get(p.id, k) });
+    const num = Object.assign(document.createElement('input'), { type: 'number', min: lo, max: hi, step: 0.01, value: get(p.id, k).toFixed(2), className: 'num' });
+    const name = document.createElement('span'); name.textContent = p.names?.[k] ?? label;
+    const put = (v) => { set(p.id, k, v); range.value = v; num.value = v.toFixed(2); };
+    range.addEventListener('input', () => put(+range.value));
+    num.addEventListener('change', () => { const v = Math.min(hi, Math.max(lo, +num.value || 1)); put(v); });
+    r.append(name, range, num);
+    return r;
+  };
+  for (const [region, ids] of REGIONS) {
+    const parts = list.filter(p => ids.includes(p.id));
+    if (!parts.length) continue;
+    const details = document.createElement('details'); details.className = 'region';
+    details.open = openRegions.has(region);
+    details.addEventListener('toggle', () => { if (details.open) openRegions.add(region); else openRegions.delete(region); });
+    const summary = document.createElement('summary'); summary.textContent = region; details.append(summary);
+    for (const p of parts) {
+      const group = document.createElement('div'); group.className = 'part';
+      const head = document.createElement('div'); head.className = 'part-head';
+      const h = document.createElement('h3'); h.textContent = p.label;
+      const rst = document.createElement('button'); rst.type = 'button'; rst.className = 'mini'; rst.textContent = 'Reset';
+      rst.addEventListener('click', () => resetPart(p.id));
+      head.append(h, rst); group.append(head);
+      for (const [k, label] of [['length', 'Length'], ['width', 'Width'], ['depth', 'Depth'], ['height', 'Height']].filter(([k]) => keysOf(p).includes(k))) {
+        if (p[k]) group.append(row(p, k, label));
+      }
+      details.append(group);
     }
-    box.append(group);
+    box.append(details);
   }
-  const reset = document.createElement('button'); reset.type = 'button'; reset.className = 'reset'; reset.textContent = 'Reset sizes';
+  const reset = document.createElement('button'); reset.type = 'button'; reset.className = 'reset'; reset.textContent = 'Reset all sizes';
   reset.addEventListener('click', () => { if (meshStyle) { state.edits = {}; if (rig.mesh) applyMeshEdits(); else rebuild(); } else { state.figure = {}; rebuild(); } renderSliders(); });
   box.append(reset);
 }
@@ -255,21 +389,28 @@ function renderModes() {
   $('modeMesh').classList.toggle('on', state.mode === 'mesh');
   $('modeFigure').classList.toggle('on', state.mode === 'figure');
   $('kinds').hidden = state.mode !== 'mesh';
-  $('presets').hidden = state.mode !== 'figure';
-  $('presetsHead').hidden = state.mode !== 'figure';
+  $('presets').hidden = state.mode !== 'figure' && state.mode !== 'props';
+  $('presetsHead').hidden = state.mode === 'mesh';
+  $('presetsHead').textContent = state.mode === 'props' ? 'Props' : 'Body';
+  $('modeProps').classList.toggle('on', state.mode === 'props');
+  $('exportCmf').hidden = state.mode !== 'mesh' && state.mode !== 'props';
   $('modeNote').textContent = state.mode === 'mesh'
     ? 'Custom meshes from the Nexus crew. Sizes blend the skin, so big changes stretch the mesh.'
-    : 'A figure built in code from primitives. Sizes rebuild the body, so it never stretches.';
+    : state.mode === 'props'
+      ? 'Buildings and structures from Nightfall Settlement. They are static: no sizes or motion.'
+      : PRESETS[state.preset].creature
+        ? 'A creature from Deepward, moving with its own code. Play makes it move; pause makes it idle.'
+        : 'A figure built in code from primitives. Sizes rebuild the body, so it never stretches.';
 }
 
 function setMode(m) {
   if (state.mode === m) return;
-  state.mode = m; rebuild(); renderModes(); renderSliders(); updateInfo();
+  state.mode = m; rebuild(); renderModes(); renderPresets(); renderSliders(); updateInfo();
 }
 
 function updateInfo() {
   const c = CLIPS[state.clip];
-  $('info').textContent = `${state.mode === 'mesh' ? (NAMES[state.kind] || state.kind) : PRESETS[state.preset].label} · ${state.clip} · ${state.t.toFixed(2)} / ${c ? c.d.toFixed(2) : '0'} s`;
+  $('info').textContent = `${state.mode === 'mesh' ? (NAMES[state.kind] || state.kind) : state.mode === 'props' ? propLabel(state.prop) : PRESETS[state.preset].label}${PRESETS[state.preset].creature && state.mode !== 'props' ? ' · ' + (state.playing ? 'move' : 'idle') : state.mode === 'props' ? '' : ' · ' + state.clip} · ${state.t.toFixed(2)} / ${c ? c.d.toFixed(2) : '0'} s`;
   if (c) { $('scrub').max = c.d; $('scrub').value = Math.min(state.t, c.d); }
   $('play').textContent = state.playing ? '❚❚ Pause' : '▶ Play';
 }
@@ -277,7 +418,10 @@ function updateInfo() {
 function wirePanel() {
   $('modeMesh').addEventListener('click', () => setMode('mesh'));
   $('modeFigure').addEventListener('click', () => setMode('figure'));
+  $('modeProps').addEventListener('click', () => setMode('props'));
   $('clipFilter').addEventListener('input', renderClips);
+  $('prevClip').addEventListener('click', () => stepClip(-1));
+  $('nextClip').addEventListener('click', () => stepClip(1));
   $('clip').addEventListener('change', e => { state.clip = e.target.value; state.t = 0; updateInfo(); });
   $('play').addEventListener('click', () => { state.playing = !state.playing; updateInfo(); });
   $('restart').addEventListener('click', () => { state.t = 0; updateInfo(); });
@@ -286,14 +430,30 @@ function wirePanel() {
   $('scrub').addEventListener('input', e => { state.playing = false; state.t = +e.target.value; updateInfo(); });
   $('bones').addEventListener('change', e => { state.bones = e.target.checked; if (overlay) overlay.visible = state.bones; });
   $('wire').addEventListener('change', e => setWire(e.target.checked));
+  $('exportCmf').addEventListener('click', exportCmf);
   $('glbFile').addEventListener('change', async e => {
     const file = e.target.files[0]; if (!file) return;
     const status = $('glbStatus');
     status.textContent = `Converting ${file.name}...`;
     try {
-      const key = 'upload' + (++uploads);
-      DATA[key] = await convertGlb(await file.arrayBuffer(), key, { height: 1.8, texture: { encode: jpegTexture, blank: blankTexture } });
-      NAMES[key] = file.name.replace(/\.glb$/i, '');
+      const key = 'upload' + (++uploads), buffer = await file.arrayBuffer();
+      if (/\.cmf$/i.test(file.name)) {
+        if (buffer.byteLength < 16) throw new Error(`the file is empty or incomplete (${buffer.byteLength} bytes): export it again`);
+        const model = decodeCmf(buffer);
+        if (!model.skinIndex) {                          // a static model (a prop): it opens in Props
+          USER_PROPS[key] = model;
+          state.mode = 'props'; state.prop = key;
+          rebuild(); renderModes(); renderPresets(); renderSliders(); updateInfo();
+          status.textContent = `Opened ${file.name} as a prop`;
+          e.target.value = '';
+          return;
+        }
+        DATA[key] = cmfToDataset(model, key);
+        NAMES[key] = model.name;
+      } else {
+        DATA[key] = await convertGlb(buffer, key, { height: 1.8, texture: { encode: jpegTexture, blank: blankTexture } });
+        NAMES[key] = file.name.replace(/\.glb$/i, '');
+      }
       KINDS = [...KINDS, key];
       state.mode = 'mesh'; state.kind = key;
       rebuild(); renderKinds(); renderModes(); renderSliders(); updateInfo();
@@ -320,24 +480,63 @@ function resize() {
 }
 
 function wireCamera() {
-  const cv = renderer.domElement; let drag = null;
-  cv.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY }; cv.setPointerCapture(e.pointerId); });
-  cv.addEventListener('pointermove', e => {
-    if (!drag) return;
-    yaw -= (e.clientX - drag.x) * 0.008; pitch = clamp(pitch + (e.clientY - drag.y) * 0.006, -0.2, 1.3);
-    drag = { x: e.clientX, y: e.clientY };
+  const cv = renderer.domElement;
+  const pts = new Map();          // the fingers (or the mouse) on the canvas, by pointer id
+  let drag = null, pinch = null;
+
+  // Moves the look-at point across the screen by (dx, dy) pixels: fingers moving right move the model right
+  const panBy = (dx, dy) => {
+    const k = dist * 2 * Math.tan(camera.fov * Math.PI / 360) / Math.max(1, cv.clientHeight);
+    const right = [Math.cos(yaw), 0, -Math.sin(yaw)];
+    target.x = clamp(target.x - right[0] * dx * k, -6, 6);
+    target.z = clamp(target.z - right[2] * dx * k, -6, 6);
+    target.y = clamp(target.y + dy * k, -0.5, 3);
+  };
+  // The two points: their distance (for zoom) and their middle (for pan)
+  const two = () => {
+    const [a, b] = [...pts.values()];
+    return { d: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  };
+
+  cv.addEventListener('pointerdown', e => {
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    try { cv.setPointerCapture(e.pointerId); } catch (err) { /* already released */ }
+    if (pts.size === 2) { pinch = two(); drag = null; }
+    else if (pts.size === 1) drag = { x: e.clientX, y: e.clientY };
   });
-  const end = () => { drag = null; };
+  cv.addEventListener('pointermove', e => {
+    if (!pts.has(e.pointerId)) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.size === 2) {
+      const now = two();
+      dist = clamp(dist * pinch.d / now.d, 1.5, 14);          // spreading the fingers zooms in
+      panBy(now.x - pinch.x, now.y - pinch.y);                 // moving them together pans
+      pinch = now;
+    } else if (pts.size === 1 && drag) {
+      yaw -= (e.clientX - drag.x) * 0.008; pitch = clamp(pitch + (e.clientY - drag.y) * 0.006, -0.2, 1.3);
+      drag = { x: e.clientX, y: e.clientY };
+    }
+  });
+  const end = e => {
+    pts.delete(e.pointerId);
+    pinch = null;
+    if (pts.size === 1) { const [p] = pts.values(); drag = { x: p.x, y: p.y }; }
+    else drag = null;
+  };
   cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
   cv.addEventListener('wheel', e => { e.preventDefault(); dist = clamp(dist * (1 + e.deltaY * 0.001), 1.5, 14); }, { passive: false });
-  cv.addEventListener('dblclick', () => { yaw = 0.5; pitch = 0.2; dist = 4.2; });
+  cv.addEventListener('dblclick', () => { yaw = 0.5; pitch = 0.2; dist = 4.2; target.set(0, 0.9, 0); });
   window.addEventListener('resize', resize);
 }
 
 let last = performance.now();
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
-  if (rig) { pose(dt); updateOverlay(); updateInfo(); }
+  if (rig) {
+    if (rig.creature) animateCreature(rig, { mode: state.playing ? 'move' : 'idle', speed: 1 }, dt);
+    else if (!rig.static) { pose(dt); updateOverlay(); }
+    updateInfo();
+  }
   placeCamera();
   renderer.render(scene, camera);
   requestAnimationFrame(frame);
@@ -347,3 +546,4 @@ function frame(now) {
 resize(); wireCamera(); wirePanel();
 rebuild(); renderKinds(); renderPresets(); renderClips(); renderModes(); renderSliders(); updateInfo();
 requestAnimationFrame(frame);
+loadBuiltIns();

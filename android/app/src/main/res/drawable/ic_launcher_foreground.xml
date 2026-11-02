@@ -1,0 +1,28 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- a figure drawn as the viewer draws its skeleton: cyan bones, yellow joints (kept inside the safe zone) -->
+    <path
+        android:strokeColor="#3FF0FF"
+        android:strokeWidth="3.6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M54,39 L54,62
+            M40,46 L68,46
+            M40,46 L34,62 L30,74
+            M68,46 L74,62 L78,74
+            M46,62 L62,62
+            M46,62 L44,80 L42,92
+            M62,62 L64,80 L66,92" />
+    <path
+        android:strokeColor="#3FF0FF"
+        android:strokeWidth="3.6"
+        android:pathData="M62,27 a8,8 0 1,1 -16,0 a8,8 0 1,1 16,0" />
+    <path
+        android:fillColor="#FFD24A"
+        android:pathData="M40,46 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0
+            M68,46 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0
+            M54,62 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0" />
+</vector>

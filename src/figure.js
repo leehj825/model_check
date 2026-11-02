@@ -55,6 +55,10 @@ export const PRESETS = {
     radius: { pelvis: 0.13, torso: 0.16, chestX: 0.17, chestZ: 0.12, neck: 0.06, shoulder: 0.067, upperArm: 0.066, forearm: 0.054, thigh: 0.134, shin: 0.093 },
     colours: { body: 0x8fa0bb, legs: 0x3a2a22, skin: 0xe7ae88, shoes: 0x5d6b80, head: 0x5a2d1e },
   },
+  spider: { label: 'Spider (Deepward)', creature: 'spider' },
+  wolf: { label: 'Wolf (Deepward)', creature: 'wolf' },
+  boar: { label: 'Boar (Deepward)', creature: 'boar' },
+  mimic: { label: 'Mimic (Deepward)', creature: 'mimic' },
   deepward: {
     label: 'Player (Deepward)', builder: 'deepward', clips: 'deepward', limb: 'round', body: 'round', head: 'sphere', hands: 'sphere', taper: { thigh: 0.8, shin: 0.83 },
     dims: { ankle: 0.06, shin: 0.4, thigh: 0.42, pelvisDrop: 0.05, pelvisHalf: 0.1, waist: 0.05, chest: 0.28, neck: 0.1, footLen: 0.25, footW: 0.11, footH: 0.08, handR: 0.05 },
