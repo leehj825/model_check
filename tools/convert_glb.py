@@ -238,14 +238,26 @@ def main():
             if dh > clear:
                 pulled = clear + (dh - clear) * COAT_HUG
                 p = pos[v] = np.array([q[0] + off[0] / dh * pulled, p[1], q[2] + off[2] / dh * pulled])
-            # the joint of that leg beside the vertex: the hip above the knee, the knee above the ankle, the ankle at the hem
-            if p[1] > J['knee' + side][1] + 0.15:
-                si[v] = [ALL.index('hip' + side), hip_b, 0, 0]; w = 0.5 + 0.3 * float(np.clip((J['hips'][1] - p[1]) / 0.5, 0, 1))
-                sw[v] = [w, 1 - w, 0, 0]
-            elif p[1] > J['ank' + side][1] + 0.15:
-                si[v] = [ALL.index('knee' + side), ALL.index('hip' + side), 0, 0]; sw[v] = [0.7, 0.3, 0, 0]
-            else:
-                si[v] = [ALL.index('ank' + side), ALL.index('knee' + side), 0, 0]; sw[v] = [0.7, 0.3, 0, 0]
+            # cloth-like weights: the coat's skin overlaps the hip, knee and ankle of both legs, each share falling off smoothly
+            # with the height along the leg and with the distance to each leg, so the coat bends over the knee instead of snapping
+            # to one joint. The hips keep a small share so the coat stays hung from the waist.
+            names, weights = [], []
+            ds = {sd: seg_dist(p, J['hip' + sd], J['ank' + sd]) for sd in 'LR'}
+            side_w = {sd: float(np.exp(-ds[sd] / 0.08)) for sd in 'LR'}
+            total_side = sum(side_w.values())
+            for sd in 'LR':
+                hip_y, ank_y, knee_y = J['hip' + sd][1], J['ank' + sd][1], J['knee' + sd][1]
+                ty = (p[1] - ank_y) / max(hip_y - ank_y, 1e-6)
+                tk = (knee_y - ank_y) / max(hip_y - ank_y, 1e-6)
+                gw = {'hip': np.exp(-((ty - 1) / 0.35) ** 2), 'knee': np.exp(-((ty - tk) / 0.35) ** 2), 'ank': np.exp(-(ty / 0.35) ** 2)}
+                gt = sum(gw.values()) + 1e-9
+                for part, val in gw.items():
+                    names.append(part + sd); weights.append(0.75 * side_w[sd] / total_side * val / gt)
+            names.append('hips'); weights.append(0.25)
+            order = sorted(range(len(names)), key=lambda k: -weights[k])[:4]
+            wsum_ = sum(weights[k] for k in order)
+            si[v] = [ALL.index(names[k]) for k in order] + [0] * (4 - len(order))
+            sw[v] = [weights[k] / wsum_ for k in order] + [0] * (4 - len(order))
             moved += 1
         print('coat vertices following the legs:', moved)
         sw /= np.maximum(sw.sum(1, keepdims=True), 1e-9)
