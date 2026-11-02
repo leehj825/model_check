@@ -51,7 +51,7 @@ function exportCmf() {
   if (state.mode === 'props') {
     const g = rig.propMesh.geometry, { prop } = rig;
     const bytes = encodeCmf({ name: prop.label, nv: prop.nv, nt: g.index.count / 3, position: g.attributes.position.array, normal: g.attributes.normal.array, uv: g.attributes.uv.array, index: g.index.array, textures: { base: prop.texture } });
-    return saveBytes(bytes, `${prop.label}.cmf`);
+    return saveBytes(bytes, exportFileName(prop.label));
   }
   if (state.mode !== 'mesh' || !rig.mesh) return;
   const char = rig.char, meta = DATA[state.kind].meta[state.kind], name = NAMES[state.kind] || state.kind;
@@ -62,7 +62,13 @@ function exportCmf() {
     skinIndex: char.skinIndex, skinWeight: char.skinWeight, index: char.index,
     textures: { base: meta.base, emissive: meta.emissive },
   });
-  saveBytes(bytes, `${name}.cmf`);
+  saveBytes(bytes, exportFileName(name));
+}
+
+// The file name the user typed, cleaned for a file system, with .cmf at the end
+function exportFileName(fallback) {
+  const typed = $('exportName').value.replace(/[\\/:*?"<>|\x00-\x1f]/g, '').trim() || fallback;
+  return /\.cmf$/i.test(typed) ? typed : typed + '.cmf';
 }
 
 function saveBytes(data, filename) {
@@ -202,6 +208,7 @@ function rebuild() {
   if (rig.mesh) applyMeshEdits();
   makeOverlay();
   overlay.visible = state.bones && !rig.static && !rig.creature;
+  $('exportName').value = rig.static ? (rig.prop.label || '') : (NAMES[state.kind] || state.kind);
   setWire(state.wire);
   updateOverlay();
 }
