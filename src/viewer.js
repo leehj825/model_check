@@ -43,6 +43,22 @@ function useClips(name) {
 const DATA = { ...Object.fromEntries(Object.keys(crew.meta).map(k => [k, crew])), yuna, kyle, player, ruen, ceo, enforcer, medieval_knight: knight, medieval_man: man };
 let KINDS = Object.keys(DATA);
 let uploads = 0;
+// Custom models kept in the code (data/characters): loaded when the page starts, and listed with the others
+const BUILT_IN_CMF = ['rogue_cape.cmf'];
+async function loadBuiltIns() {
+  for (const file of BUILT_IN_CMF) {
+    const key = file.replace(/\.cmf$/i, '');
+    try {
+      const model = decodeCmf(await (await fetch('data/characters/' + file)).arrayBuffer());
+      DATA[key] = cmfToDataset(model, key);
+      NAMES[key] = model.name;
+      if (!KINDS.includes(key)) KINDS = [...KINDS, key];
+    } catch (err) {
+      console.warn(`could not load ${file}: ${err.message}`);
+    }
+  }
+  renderKinds();
+}
 const USER_PROPS = {};   // static .cmf files opened in the app, by key
 const propLabel = (k) => USER_PROPS[k]?.name || PROPS[k] || k;
 
@@ -495,3 +511,4 @@ function frame(now) {
 resize(); wireCamera(); wirePanel();
 rebuild(); renderKinds(); renderPresets(); renderClips(); renderModes(); renderSliders(); updateInfo();
 requestAnimationFrame(frame);
+loadBuiltIns();

@@ -210,7 +210,7 @@ def main():
         # vertex follows its nearer leg (more at the hem) and the hips, so the coat bends with the legs and the thighs keep their skin.
         # the leg's skin radius and the coat's clearance from it, thigh and shin (blended across the knee): the coat round the
         # shin is as wide as, or a little wider than, round the thigh
-        THIGH_SKIN, THIGH_CLEAR, SHIN_SKIN, SHIN_CLEAR, COAT_R, COAT_HUG = 0.12, 0.19, 0.085, 0.19, 0.45, args.coat_hug
+        THIGH_SKIN, THIGH_CLEAR, SHIN_SKIN, SHIN_CLEAR, COAT_R, COAT_HUG = 0.12, 0.23, 0.085, 0.23, 0.45, args.coat_hug
         hip_b = ALL.index('hips')
         def seg_dist(p, a, b):
             ab = b - a; t = np.clip(np.dot(p - a, ab) / max(np.dot(ab, ab), 1e-9), 0, 1)
