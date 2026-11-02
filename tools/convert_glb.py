@@ -130,6 +130,7 @@ def main():
     ap.add_argument('--height', type=float, default=1.8, help='metres, feet to the top of the head')
     ap.add_argument('--remove-yellow', action='store_true', help='drop the triangles that are all yellow in the texture (an ornament that would swing with the leg)')
     ap.add_argument('--coat-legs', action='store_true', help='the coat in front of and between the legs (below the hips) is shared equally by both legs, so it does not pass through one')
+    ap.add_argument('--coat-hug', type=float, default=0.4, help='how close the coat comes to the legs (0 = touching, 1 = unchanged)')
     ap.add_argument('--yaw', type=float, default=0, help='degrees to turn the model about the vertical axis first (for a model that faces +x)')
     args = ap.parse_args()
 
@@ -207,7 +208,7 @@ def main():
     if args.coat_legs:
         # the coat: the lower-body skin lying outside both legs (not within the leg's radius of its hip-to-ankle line). Each coat
         # vertex follows its nearer leg (more at the hem) and the hips, so the coat bends with the legs and the thighs keep their skin.
-        LEG_R, COAT_R = 0.13, 0.45
+        LEG_R, COAT_R, COAT_HUG = 0.13, 0.45, args.coat_hug
         hip_b = ALL.index('hips')
         def seg_dist(p, a, b):
             ab = b - a; t = np.clip(np.dot(p - a, ab) / max(np.dot(ab, ab), 1e-9), 0, 1)
@@ -221,6 +222,17 @@ def main():
             dL, dR = seg_dist(p, J['hipL'], J['ankL']), seg_dist(p, J['hipR'], J['ankR'])
             if min(dL, dR) < LEG_R or min(dL, dR) > COAT_R: continue
             side = 'L' if dL < dR else 'R'
+            # hug the leg: the coat's distance from the leg line is pulled in (COAT_HUG of the way), so the coat sits close
+            # to the leg and moves with it instead of flaring out
+            a_, b_ = J['hip' + side], J['ank' + side]
+            ab = b_ - a_
+            t = float(np.clip(np.dot(p - a_, ab) / max(np.dot(ab, ab), 1e-9), 0, 1))
+            q = a_ + t * ab
+            off = np.array([p[0] - q[0], 0.0, p[2] - q[2]])
+            dh = float(np.linalg.norm(off))
+            if dh > LEG_R:
+                pulled = LEG_R + (dh - LEG_R) * COAT_HUG
+                p = pos[v] = np.array([q[0] + off[0] / dh * pulled, p[1], q[2] + off[2] / dh * pulled])
             # the joint of that leg beside the vertex: the hip above the knee, the knee above the ankle, the ankle at the hem
             if p[1] > J['knee' + side][1] + 0.15:
                 si[v] = [ALL.index('hip' + side), hip_b, 0, 0]; w = 0.5 + 0.3 * float(np.clip((J['hips'][1] - p[1]) / 0.5, 0, 1))
