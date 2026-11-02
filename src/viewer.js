@@ -480,17 +480,52 @@ function resize() {
 }
 
 function wireCamera() {
-  const cv = renderer.domElement; let drag = null;
-  cv.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY }; cv.setPointerCapture(e.pointerId); });
-  cv.addEventListener('pointermove', e => {
-    if (!drag) return;
-    yaw -= (e.clientX - drag.x) * 0.008; pitch = clamp(pitch + (e.clientY - drag.y) * 0.006, -0.2, 1.3);
-    drag = { x: e.clientX, y: e.clientY };
+  const cv = renderer.domElement;
+  const pts = new Map();          // the fingers (or the mouse) on the canvas, by pointer id
+  let drag = null, pinch = null;
+
+  // Moves the look-at point across the screen by (dx, dy) pixels: fingers moving right move the model right
+  const panBy = (dx, dy) => {
+    const k = dist * 2 * Math.tan(camera.fov * Math.PI / 360) / Math.max(1, cv.clientHeight);
+    const right = [Math.cos(yaw), 0, -Math.sin(yaw)];
+    target.x = clamp(target.x - right[0] * dx * k, -6, 6);
+    target.z = clamp(target.z - right[2] * dx * k, -6, 6);
+    target.y = clamp(target.y + dy * k, -0.5, 3);
+  };
+  // The two points: their distance (for zoom) and their middle (for pan)
+  const two = () => {
+    const [a, b] = [...pts.values()];
+    return { d: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  };
+
+  cv.addEventListener('pointerdown', e => {
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    try { cv.setPointerCapture(e.pointerId); } catch (err) { /* already released */ }
+    if (pts.size === 2) { pinch = two(); drag = null; }
+    else if (pts.size === 1) drag = { x: e.clientX, y: e.clientY };
   });
-  const end = () => { drag = null; };
+  cv.addEventListener('pointermove', e => {
+    if (!pts.has(e.pointerId)) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.size === 2) {
+      const now = two();
+      dist = clamp(dist * pinch.d / now.d, 1.5, 14);          // spreading the fingers zooms in
+      panBy(now.x - pinch.x, now.y - pinch.y);                 // moving them together pans
+      pinch = now;
+    } else if (pts.size === 1 && drag) {
+      yaw -= (e.clientX - drag.x) * 0.008; pitch = clamp(pitch + (e.clientY - drag.y) * 0.006, -0.2, 1.3);
+      drag = { x: e.clientX, y: e.clientY };
+    }
+  });
+  const end = e => {
+    pts.delete(e.pointerId);
+    pinch = null;
+    if (pts.size === 1) { const [p] = pts.values(); drag = { x: p.x, y: p.y }; }
+    else drag = null;
+  };
   cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
   cv.addEventListener('wheel', e => { e.preventDefault(); dist = clamp(dist * (1 + e.deltaY * 0.001), 1.5, 14); }, { passive: false });
-  cv.addEventListener('dblclick', () => { yaw = 0.5; pitch = 0.2; dist = 4.2; });
+  cv.addEventListener('dblclick', () => { yaw = 0.5; pitch = 0.2; dist = 4.2; target.set(0, 0.9, 0); });
   window.addEventListener('resize', resize);
 }
 
