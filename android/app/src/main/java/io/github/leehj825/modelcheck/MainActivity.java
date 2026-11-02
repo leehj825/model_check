@@ -13,6 +13,7 @@ import android.provider.MediaStore;
 import android.util.Base64;
 import android.webkit.JavascriptInterface;
 import android.widget.Toast;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
@@ -135,12 +136,27 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** Called by the viewer to save a file (base64 contents) to the phone's Downloads folder. */
+    /** Called by the viewer to save a file to the phone's Downloads folder: begin(), then append() the file in chunks, then end(). */
     private final class SaveBridge {
+        private ByteArrayOutputStream pending;
+
         @JavascriptInterface
-        public void save(String base64, String filename) {
+        public synchronized void begin() {
+            pending = new ByteArrayOutputStream();
+        }
+
+        @JavascriptInterface
+        public synchronized void append(String base64) {
+            if (pending == null) return;
+            byte[] part = Base64.decode(base64, Base64.DEFAULT);
+            pending.write(part, 0, part.length);
+        }
+
+        @JavascriptInterface
+        public synchronized void end(String filename) {
+            byte[] bytes = pending == null ? new byte[0] : pending.toByteArray();
+            pending = null;
             try {
-                byte[] bytes = Base64.decode(base64, Base64.DEFAULT);
                 String where;
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     ContentValues v = new ContentValues();
@@ -160,7 +176,7 @@ public class MainActivity extends Activity {
                     try (FileOutputStream out = new FileOutputStream(f)) { out.write(bytes); }
                     where = f.getAbsolutePath();
                 }
-                toast("Saved " + filename + " to " + where);
+                toast("Saved " + filename + " (" + bytes.length + " bytes) to " + where);
             } catch (Exception e) {
                 toast("Could not save " + filename + ": " + e.getMessage());
             }

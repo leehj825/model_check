@@ -75,6 +75,7 @@ export function encodeCmf(model) {
 // buffer: an ArrayBuffer of a .cmf file. Returns the model (the same fields as encodeCmf takes, with typed arrays, and the
 // textures as data URIs).
 export function decodeCmf(buffer) {
+  if (buffer.byteLength < 12) throw new Error(`not a .cmf file: only ${buffer.byteLength} bytes`);
   const dv = new DataView(buffer);
   for (let i = 0; i < 4; i++) if (dv.getUint8(i) !== MAGIC.charCodeAt(i)) throw new Error('not a .cmf file');
   const version = dv.getUint32(4, true);

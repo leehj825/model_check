@@ -65,11 +65,18 @@ function exportCmf() {
   saveBytes(bytes, `${name}.cmf`);
 }
 
-function saveBytes(bytes, filename) {
-  if (window.AndroidSave) {                             // the Android app saves the file to Downloads itself
-    let text = '';
-    for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-    window.AndroidSave.save(btoa(text), filename);
+function saveBytes(data, filename) {
+  const bytes = data instanceof ArrayBuffer ? new Uint8Array(data) : data;
+  if (window.AndroidSave) {                             // the Android app saves the file to Downloads itself, in chunks
+    window.AndroidSave.begin();
+    const CHUNK = 0x30000;
+    for (let i = 0; i < bytes.length; i += CHUNK) {
+      const part = bytes.subarray(i, i + CHUNK);
+      let text = '';
+      for (let j = 0; j < part.length; j += 0x8000) text += String.fromCharCode.apply(null, part.subarray(j, j + 0x8000));
+      window.AndroidSave.append(btoa(text));
+    }
+    window.AndroidSave.end(filename);
     return;
   }
   const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
@@ -408,6 +415,7 @@ function wirePanel() {
     try {
       const key = 'upload' + (++uploads), buffer = await file.arrayBuffer();
       if (/\.cmf$/i.test(file.name)) {
+        if (buffer.byteLength < 16) throw new Error(`the file is empty or incomplete (${buffer.byteLength} bytes): export it again`);
         const model = decodeCmf(buffer);
         if (!model.skinIndex) {                          // a static model (a prop): it opens in Props
           USER_PROPS[key] = model;
