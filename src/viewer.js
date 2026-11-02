@@ -9,7 +9,7 @@ import { buildFigure, PARTS, PRESETS } from './figure.js';
 import { convertGlb, jpegTexture, blankTexture } from './glb.js';
 import { encodeCmf, decodeCmf, cmfToDataset } from './cmf.js';
 import { buildCreature, animateCreature } from './builders/deepward.js';
-import { PROPS, buildProp } from './props.js';
+import { PROPS, buildProp, buildPropFromModel } from './props.js';
 import { BUILDERS, buildBuilt } from './builders/index.js';
 import { addHandPieces, DEFAULT_HAND } from './builders/hands.js';
 import crew from '../data/nexus/models.js';
@@ -43,6 +43,8 @@ function useClips(name) {
 const DATA = { ...Object.fromEntries(Object.keys(crew.meta).map(k => [k, crew])), yuna, kyle, player, ruen, ceo, enforcer, medieval_knight: knight, medieval_man: man };
 let KINDS = Object.keys(DATA);
 let uploads = 0;
+const USER_PROPS = {};   // static .cmf files opened in the app, by key
+const propLabel = (k) => USER_PROPS[k]?.name || PROPS[k] || k;
 
 // Saves the selected custom model as a .cmf file (the edited sizes and the current mesh, with its rig and textures)
 function exportCmf() {
@@ -64,6 +66,12 @@ function exportCmf() {
 }
 
 function saveBytes(bytes, filename) {
+  if (window.AndroidSave) {                             // the Android app saves the file to Downloads itself
+    let text = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    window.AndroidSave.save(btoa(text), filename);
+    return;
+  }
   const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
   const a = Object.assign(document.createElement('a'), { href: url, download: filename });
   a.click();
@@ -179,7 +187,7 @@ function rebuild() {
   const preset = PRESETS[state.preset];
   useClips(state.mode === 'mesh' ? 'nexus' : (preset.clips || 'nexus'));
   if (state.mode === 'mesh') rig = buildMeshRig();
-  else if (state.mode === 'props') rig = buildProp(state.prop);
+  else if (state.mode === 'props') rig = USER_PROPS[state.prop] ? buildPropFromModel(USER_PROPS[state.prop], state.prop) : buildProp(state.prop);
   else if (preset.creature) { rig = buildCreature(preset.creature); rig.creature = true; }
   else if (preset.builder) rig = buildBuilt(preset.builder, BUILDERS[preset.builder].deform ? state.edits : state.figure);
   else rig = addHandPieces(buildFigure(state.figure, preset), preset.colours?.skin ?? 0x8fa0bb, DEFAULT_HAND);
@@ -235,7 +243,7 @@ function renderKinds() {
 function renderPresets() {
   const box = $('presets'); box.textContent = '';
   if (state.mode === 'props') {
-    for (const [id, label] of Object.entries(PROPS)) box.append(chip(label, id === state.prop, () => { state.prop = id; rebuild(); renderPresets(); updateInfo(); }));
+    for (const [id, label] of [...Object.entries(PROPS), ...Object.entries(USER_PROPS).map(([k, m]) => [k, m.name])]) box.append(chip(label, id === state.prop, () => { state.prop = id; rebuild(); renderPresets(); updateInfo(); }));
     return;
   }
   for (const [id, p] of Object.entries(PRESETS)) box.append(chip(p.label, id === state.preset, () => { state.preset = id; state.figure = {}; rebuild(); renderPresets(); renderClips(); renderSliders(); updateInfo(); }));
@@ -372,7 +380,7 @@ function setMode(m) {
 
 function updateInfo() {
   const c = CLIPS[state.clip];
-  $('info').textContent = `${state.mode === 'mesh' ? (NAMES[state.kind] || state.kind) : state.mode === 'props' ? PROPS[state.prop] : PRESETS[state.preset].label}${PRESETS[state.preset].creature && state.mode !== 'props' ? ' · ' + (state.playing ? 'move' : 'idle') : state.mode === 'props' ? '' : ' · ' + state.clip} · ${state.t.toFixed(2)} / ${c ? c.d.toFixed(2) : '0'} s`;
+  $('info').textContent = `${state.mode === 'mesh' ? (NAMES[state.kind] || state.kind) : state.mode === 'props' ? propLabel(state.prop) : PRESETS[state.preset].label}${PRESETS[state.preset].creature && state.mode !== 'props' ? ' · ' + (state.playing ? 'move' : 'idle') : state.mode === 'props' ? '' : ' · ' + state.clip} · ${state.t.toFixed(2)} / ${c ? c.d.toFixed(2) : '0'} s`;
   if (c) { $('scrub').max = c.d; $('scrub').value = Math.min(state.t, c.d); }
   $('play').textContent = state.playing ? '❚❚ Pause' : '▶ Play';
 }
@@ -401,6 +409,14 @@ function wirePanel() {
       const key = 'upload' + (++uploads), buffer = await file.arrayBuffer();
       if (/\.cmf$/i.test(file.name)) {
         const model = decodeCmf(buffer);
+        if (!model.skinIndex) {                          // a static model (a prop): it opens in Props
+          USER_PROPS[key] = model;
+          state.mode = 'props'; state.prop = key;
+          rebuild(); renderModes(); renderPresets(); renderSliders(); updateInfo();
+          status.textContent = `Opened ${file.name} as a prop`;
+          e.target.value = '';
+          return;
+        }
         DATA[key] = cmfToDataset(model, key);
         NAMES[key] = model.name;
       } else {

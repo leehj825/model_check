@@ -3,9 +3,19 @@ package io.github.leehj825.modelcheck;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
-import android.content.Intent;
 import android.net.Uri;
+import android.content.ContentValues;
+import android.content.Intent;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
+import android.provider.MediaStore;
+import android.util.Base64;
+import android.webkit.JavascriptInterface;
+import android.widget.Toast;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.OutputStream;
 import android.util.Log;
 import android.view.View;
 import android.webkit.ConsoleMessage;
@@ -71,6 +81,7 @@ public class MainActivity extends Activity {
 
         web.setBackgroundColor(0xFF0A0F1C);
         web.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        web.addJavascriptInterface(new SaveBridge(), "AndroidSave");
         web.setWebViewClient(new WebViewClient() {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
@@ -99,7 +110,11 @@ public class MainActivity extends Activity {
                 if (fileCallback != null) fileCallback.onReceiveValue(null);
                 fileCallback = callback;
                 try {
-                    startActivityForResult(params.createIntent(), FILE_REQUEST);
+                    // any file: the viewer reads .glb and .cmf, and the picker would hide .cmf files under a GLB-only type
+                    Intent pick = new Intent(Intent.ACTION_GET_CONTENT);
+                    pick.addCategory(Intent.CATEGORY_OPENABLE);
+                    pick.setType("*/*");
+                    startActivityForResult(Intent.createChooser(pick, "Choose a model"), FILE_REQUEST);
                 } catch (ActivityNotFoundException e) {
                     fileCallback = null;
                     return false;
@@ -117,6 +132,42 @@ public class MainActivity extends Activity {
         if (requestCode == FILE_REQUEST && fileCallback != null) {
             fileCallback.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data));
             fileCallback = null;
+        }
+    }
+
+    /** Called by the viewer to save a file (base64 contents) to the phone's Downloads folder. */
+    private final class SaveBridge {
+        @JavascriptInterface
+        public void save(String base64, String filename) {
+            try {
+                byte[] bytes = Base64.decode(base64, Base64.DEFAULT);
+                String where;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    ContentValues v = new ContentValues();
+                    v.put(MediaStore.Downloads.DISPLAY_NAME, filename);
+                    v.put(MediaStore.Downloads.MIME_TYPE, "application/octet-stream");
+                    v.put(MediaStore.Downloads.IS_PENDING, 1);
+                    android.net.Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+                    if (uri == null) throw new IOException("no place to save to");
+                    try (OutputStream out = getContentResolver().openOutputStream(uri)) { out.write(bytes); }
+                    ContentValues done = new ContentValues();
+                    done.put(MediaStore.Downloads.IS_PENDING, 0);
+                    getContentResolver().update(uri, done, null, null);
+                    where = "Downloads";
+                } else {
+                    File dir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+                    File f = new File(dir, filename);
+                    try (FileOutputStream out = new FileOutputStream(f)) { out.write(bytes); }
+                    where = f.getAbsolutePath();
+                }
+                toast("Saved " + filename + " to " + where);
+            } catch (Exception e) {
+                toast("Could not save " + filename + ": " + e.getMessage());
+            }
+        }
+
+        private void toast(String text) {
+            runOnUiThread(() -> Toast.makeText(MainActivity.this, text, Toast.LENGTH_LONG).show());
         }
     }
 

@@ -23,7 +23,15 @@ export function propData(key) {
 
 // A prop as a rig for the viewer: a static mesh with its texture (flipped, as the game draws it)
 export function buildProp(key) {
-  const d = propData(key);
+  return propRig(propData(key), key);
+}
+
+// A static .cmf model (decoded by cmf.js) as a prop
+export function buildPropFromModel(model, key) {
+  return propRig({ name: model.name, nv: model.nv, position: model.position, normal: model.normal, uv: model.uv, index: model.index, texture: model.textures?.base || '' }, key);
+}
+
+function propRig(d, key) {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(d.position, 3));
   geo.setAttribute('normal', new THREE.BufferAttribute(d.normal, 3));
@@ -35,5 +43,5 @@ export function buildProp(key) {
   const root = new THREE.Group();
   root.add(mesh);
   geo.computeBoundingBox();
-  return { kind: 'prop', static: true, prop: { key, label: d.name, nv: d.nv, texture: d.texture }, root, propMesh: mesh, j: {}, joints: {}, tilt: null, hipsRest: 0, headTop: geo.boundingBox.max.y };
+  return { kind: 'prop', static: true, prop: { key, label: d.name, nv: d.nv, texture: d.texture, geometry: geo }, root, propMesh: mesh, j: {}, joints: {}, tilt: null, hipsRest: 0, headTop: geo.boundingBox.max.y };
 }

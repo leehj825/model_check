@@ -40,3 +40,14 @@ test('a .cmf model converts back to the custom mesh layout within the quantising
 test('a file that is not a .cmf is refused', () => {
   assert.throws(() => decodeCmf(new Uint8Array([1, 2, 3, 4, 0, 0, 0, 0, 0, 0, 0, 0]).buffer), /not a .cmf/);
 });
+
+test('a static .cmf (a prop: no bones, no skin) reads back with its geometry', () => {
+  const prop = { name: 'Box', nv: 4, nt: 2, position: new Float32Array([0,0,0, 1,0,0, 1,1,0, 0,1,0]), normal: new Float32Array(12).fill(0).map((_, i) => (i % 3 === 2 ? 1 : 0)),
+    uv: new Float32Array([0,0, 1,0, 1,1, 0,1]), index: new Uint32Array([0,1,2, 0,2,3]) };
+  const back = decodeCmf(encodeCmf(prop));
+  assert.equal(back.name, 'Box');
+  assert.equal(back.skinIndex, undefined);
+  assert.deepEqual(back.bones, undefined);
+  assert.deepEqual(Array.from(back.position), Array.from(prop.position));
+  assert.deepEqual(Array.from(back.index), Array.from(prop.index));
+});
