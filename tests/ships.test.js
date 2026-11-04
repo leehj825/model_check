@@ -43,3 +43,10 @@ test('a copy of a part adds its vertices again', () => {
   assert.equal(m.nv, 9);
   assert.equal(m.position[8 * 3 + 2], 1);         // the copy's last vertex sits 1 m up in z
 });
+
+test('a named part takes its name from the list, the rest keep their number', () => {
+  const named = { ...ship, parts: ship.parts.map((p, i) => ({ ...p, name: 'tripo_part_' + i })) };
+  const parts = startParts(named, { tripo_part_1: 'Sail (guess) 1' });
+  assert.equal(parts[1].name, 'Sail (guess) 1');
+  assert.equal(parts[0].name, 'Part 1');
+});

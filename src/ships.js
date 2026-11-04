@@ -87,8 +87,9 @@ export function parseShip(buffer, name, length = 8) {
 }
 
 // The parts a ship starts with: every part shown, where the .glb puts it. Each entry: { id, src (index into ship.parts), name, visible, offset }
-export function startParts(ship) {
-  return ship.parts.map((p, i) => ({ id: 'p' + i, src: i, name: `Part ${i + 1}`, visible: true, offset: [0, 0, 0] }));
+// names: optional, by the part's name in the .glb (see data/ships/part_names.js); the rest are called "Part N"
+export function startParts(ship, names = {}) {
+  return ship.parts.map((p, i) => ({ id: 'p' + i, src: i, name: names[p.name] || `Part ${i + 1}`, visible: true, offset: [0, 0, 0] }));
 }
 
 // The axis along the ship's length (0 for x, 2 for z): where a copied part is nudged to
