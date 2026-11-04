@@ -12,6 +12,7 @@ import { buildCreature, animateCreature } from './builders/deepward.js';
 import { PROPS, buildProp, buildPropFromModel } from './props.js';
 import { parseShip, startParts, mergeParts, longAxis } from './ships.js';
 import { buildShipRig, syncShip } from './shipRig.js';
+import PART_NAMES from '../data/ships/part_names.js';
 import { BUILDERS, buildBuilt } from './builders/index.js';
 import { addHandPieces, DEFAULT_HAND } from './builders/hands.js';
 import crew from '../data/nexus/models.js';
@@ -71,7 +72,7 @@ async function loadShip(key) {
   if (!SHIPS[key]) SHIPS[key] = parseShip(await (await fetch(`data/ships/${key}.glb`)).arrayBuffer(), SHIP_FILES[key]);
   return SHIPS[key];
 }
-const partsOf = () => (state.shipParts[state.ship] ||= startParts(SHIPS[state.ship]));
+const partsOf = () => (state.shipParts[state.ship] ||= startParts(SHIPS[state.ship], PART_NAMES[state.ship]));
 let shipIds = 0;
 
 // Saves the selected custom model as a .cmf file (the edited sizes and the current mesh, with its rig and textures)
@@ -375,7 +376,7 @@ function renderShipPanel() {
   const count = document.createElement('span'); count.className = 'note';
   count.textContent = `${parts.filter(p => p.visible).length} of ${parts.length} shown`;
   row.append(btn('Show all', () => { parts.forEach(p => { p.visible = true; }); refresh(); }),
-             btn('Reset parts', () => { state.shipParts[state.ship] = startParts(ship); state.shipSel = null; refresh(); }), count);
+             btn('Reset parts', () => { state.shipParts[state.ship] = startParts(ship, PART_NAMES[state.ship]); state.shipSel = null; refresh(); }), count);
   box.append(row);
 
   const list = document.createElement('div'); list.className = 'shiplist';
