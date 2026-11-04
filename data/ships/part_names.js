@@ -11,4 +11,12 @@ export default {
     tripo_part_2: 'Hull (guess) 1', tripo_part_4: 'Hull (guess) 2', tripo_part_6: 'Deck (guess) 1', tripo_part_7: 'Deck (guess) 2',
     tripo_part_11: 'Deck (guess) 3', tripo_part_12: 'Deck (guess) 4', tripo_part_14: 'Deck (guess) 5', tripo_part_22: 'Deck (guess) 6',
   },
+  trading_merchant: {
+    // hull and sails are large; the cabin sits on the deck; the small blocks are cargo; the thin spars are yards
+    tripo_part_0: 'Hull (guess)', tripo_part_1: 'Sail (guess) 1', tripo_part_2: 'Sail (guess) 2', tripo_part_3: 'Sail (guess) 3',
+    tripo_part_4: 'Sail (guess) 4', tripo_part_5: 'Top sail (guess)', tripo_part_6: 'Pennant? (guess)',
+    tripo_part_7: 'Deckhouse (guess)', tripo_part_8: 'Cargo (guess) 1', tripo_part_9: 'Cargo (guess) 2', tripo_part_10: 'Cargo (guess) 3',
+    tripo_part_11: 'Fitting (guess) port', tripo_part_12: 'Fitting (guess) starboard',
+    tripo_part_13: 'Yard (guess) 1', tripo_part_14: 'Yard (guess) 2',
+  },
 };
