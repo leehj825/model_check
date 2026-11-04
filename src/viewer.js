@@ -6,7 +6,7 @@ import { decode } from './models.js';
 import { editLimbs } from './limbs.js';
 import { compile, sample } from './mocap.js';
 import { buildFigure, PARTS, PRESETS } from './figure.js';
-import { convertGlb, jpegTexture, blankTexture } from './glb.js';
+import { convertGlb, jpegTexture, blankTexture, parseGlb } from './glb.js';
 import { encodeCmf, decodeCmf, cmfToDataset } from './cmf.js';
 import { buildCreature, animateCreature } from './builders/deepward.js';
 import { PROPS, buildProp, buildPropFromModel } from './props.js';
@@ -66,7 +66,8 @@ const USER_PROPS = {};   // static .cmf files opened in the app, by key
 const propLabel = (k) => USER_PROPS[k]?.name || PROPS[k] || k;
 
 // Ships: the four .glb ships (data/ships), each loaded when first chosen. Their parts (shown, moved, copied) are in state.shipParts.
-const SHIP_FILES = { merchant: 'Merchant ship', fishing_boat: 'Fishing boat', frigate: 'Large frigate', pirate: 'Pirate ship' };
+// (a static .glb opened in the app is added here too, by its key)
+const SHIP_FILES = { merchant: 'Merchant ship', trading_merchant: 'Trading merchant', fishing_boat: 'Fishing boat', frigate: 'Large frigate', pirate: 'Pirate ship' };
 const SHIPS = {};
 async function loadShip(key) {
   if (!SHIPS[key]) SHIPS[key] = parseShip(await (await fetch(`data/ships/${key}.glb`)).arrayBuffer(), SHIP_FILES[key]);
@@ -578,6 +579,15 @@ function wirePanel() {
         }
         DATA[key] = cmfToDataset(model, key);
         NAMES[key] = model.name;
+      } else if (!(parseGlb(buffer).json.skins || []).length) {
+        // no skeleton: a static model (a ship, a building), opened in Ships mode with its parts
+        SHIP_FILES[key] = file.name.replace(/\.glb$/i, '');
+        SHIPS[key] = parseShip(buffer, SHIP_FILES[key]);
+        state.mode = 'ships'; state.ship = key; state.shipSel = null;
+        frameShip(); rebuild(); renderModes(); renderPresets(); renderSliders(); updateInfo();
+        status.textContent = `Opened ${file.name} as a ship`;
+        e.target.value = '';
+        return;
       } else {
         DATA[key] = await convertGlb(buffer, key, { height: 1.8, texture: { encode: jpegTexture, blank: blankTexture } });
         NAMES[key] = file.name.replace(/\.glb$/i, '');
