@@ -55,7 +55,7 @@ export function parseGlb(buffer) {
 }
 
 // Typed array and component count of an accessor (normalised integers are returned as 0..1 floats)
-function accessor(gltf, i) {
+export function accessor(gltf, i) {
   const a = gltf.json.accessors[i], view = gltf.json.bufferViews[a.bufferView], n = COMPONENTS[a.type];
   const Type = ARRAY[a.componentType], size = Type.BYTES_PER_ELEMENT;
   const stride = view.byteStride || n * size;

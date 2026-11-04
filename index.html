@@ -44,6 +44,11 @@
   .slider output { color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; }
   .part { border-top: 1px solid var(--line); padding-bottom: 4px; }
   .reset { margin-top: 12px; }
+  .shiplist { max-height: 260px; overflow-y: auto; border: 1px solid var(--line); border-radius: 6px; margin: 6px 0; }
+  .shiprow { display: flex; gap: 6px; align-items: center; padding: 3px 6px; cursor: pointer; }
+  .shiprow.sel { background: var(--on); }
+  .shiprow .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .shiprow .sz { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
   [hidden] { display: none !important; }
   @media (max-width: 760px) {
     main { grid-template-columns: 1fr; }
@@ -60,6 +65,7 @@
     <button type="button" id="modeMesh" class="on">Custom mesh</button>
     <button type="button" id="modeFigure">Built in code</button>
     <button type="button" id="modeProps">Props</button>
+    <button type="button" id="modeShips">Ships</button>
   </div>
 </header>
 <main>
@@ -72,6 +78,7 @@
     <h2 id="presetsHead" hidden>Body</h2>
     <div id="presets" class="chips" hidden></div>
 
+    <div id="motion">
     <h2>Clips</h2>
     <input type="text" id="clipFilter" placeholder="Filter clips">
     <div id="clipGroups" class="chips" style="margin-top:6px"></div>
@@ -87,6 +94,7 @@
       Speed <input type="range" id="speed" min="0.1" max="2" step="0.05" value="1"> <span id="speedV">1.00×</span>
     </div>
     <div class="row"><input type="range" id="scrub" min="0" max="1" step="0.01" value="0" style="width:100%"></div>
+    </div>
 
     <h2>Show</h2>
     <div class="row">
@@ -94,7 +102,7 @@
       <label><input type="checkbox" id="wire"> Wireframe</label>
     </div>
 
-    <h2>Sizes</h2>
+    <h2 id="sizesHead">Sizes</h2>
     <div id="sliders"></div>
   </aside>
   <div id="stageWrap">
