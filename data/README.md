@@ -4,3 +4,4 @@
 - `characters/`: models converted from `.glb` files with `tools/convert_glb.py` (created when you run it; not committed).
 - `anims.js`: the Mixamo-derived clips (DW_ANIMS), in the format `src/mocap.js` plays. `gsJump` (Sword and Shield Jump, 0.97 s, apex at 0.5 s) was converted from an .fbx with `tools/fbx_to_clip.mjs`.
 - `skins/`: the adventurer from the game Claymation. `sets.js` holds the head pieces (the banded leather helmet and face, cut from `source/skin_sheet.jpg`); the body is painted in code by `src/builders/adventurer_skin.js`. In the viewer, pick Adventurer (Claymation) under Built in code.
+- Slash-while-moving clips in `anims.js`: `slashWalk1`, `slashRun1`, `slashWalk3`, `slashRun3`. Each is `slash1` or `slash3` for the pelvis, back, head and arms, with the legs (hips and knees) taken from `walk` or `run`, which keeps stepping under the slash. Made by `tools/make_slash_moves.mjs`.
