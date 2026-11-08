@@ -7,6 +7,7 @@ const THREE = globalThis.THREE;   // three.js is loaded as a global (vendor/thre
 
 export const ADVENTURER_LOOKS = Object.keys(SETS);
 const HIP_HEIGHT = 0.7;
+const HEAD_SCALE = 0.8;   // the head bone shrinks the head toward the neck (as in the game)
 
 let loader = null;
 const cache = new Map();
@@ -101,6 +102,7 @@ export function buildAdventurer(look = 'adventurer') {
   const head = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.5), mats.head);
   head.position.set(0, 0.25, 0);
   j.head.add(head);
+  j.head.scale.setScalar(HEAD_SCALE);
   for (const s of ['L', 'R']) { const a = new THREE.Group(); a.position.set(0, -0.3, 0); j['knee' + s].add(a); j['ank' + s] = a; }   // no ankle bones: an empty joint at the bottom of each knee for the overlay
   return { root, hips: j.hips, j, hipsRest: HIP_HEIGHT, dispose() {} };
 }
