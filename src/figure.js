@@ -68,6 +68,11 @@ export const PRESETS = {
 };
 
 // The adventurer from the game Claymation. Its proportions are its own; the sliders of the vending figure stand in for it in figure mode.
+// Our own creatures (src/builders/creatures.js): five monsters and five animals, painted in code.
+const OWN = [['hopper', 'Moss Hopper'], ['crawler', 'Crystal Crawler'], ['wisp', 'Gloom Wisp'], ['golem', 'Rust Golem'], ['imp', 'Pebble Imp'],
+  ['cloudling', 'Cloudling'], ['thumper', 'Thumper'], ['thumper', 'Thumper (rosy)', 'rosy'], ['clockhen', 'Clockhen'], ['fox', 'Lantern Fox'], ['skywhale', 'Skywhale']];
+for (const [own, label, variant] of OWN) PRESETS['own_' + (variant ? own + '_' + variant : own)] = { label: label + ' (Claymation)', own, variant };
+
 PRESETS.adventurer = { ...PRESETS.vending, label: 'Adventurer (Claymation)', builder: 'adventurer' };
 
 const Y = new THREE.Vector3(0, 1, 0), ZERO = new THREE.Vector3();
