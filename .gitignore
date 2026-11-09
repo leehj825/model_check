@@ -4,7 +4,3 @@ __pycache__/
 android/app/build/
 android/.gradle/
 android/build/
-screen-recorder/.gradle/
-screen-recorder/build/
-screen-recorder/app/build/
-screen-recorder/local.properties
