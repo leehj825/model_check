@@ -7,10 +7,13 @@ import { editLimbs } from './limbs.js';
 import { compile, sample } from './mocap.js';
 import { buildFigure, PARTS, PRESETS } from './figure.js';
 import { buildCreature2 } from './builders/creatures.js';
-import { convertGlb, jpegTexture, blankTexture } from './glb.js';
+import { convertGlb, jpegTexture, blankTexture, parseGlb } from './glb.js';
 import { encodeCmf, decodeCmf, cmfToDataset } from './cmf.js';
 import { buildCreature, animateCreature } from './builders/deepward.js';
 import { PROPS, buildProp, buildPropFromModel } from './props.js';
+import { parseShip, startParts, mergeParts, longAxis } from './ships.js';
+import { buildShipRig, syncShip } from './shipRig.js';
+import PART_NAMES from '../data/ships/part_names.js';
 import { BUILDERS, buildBuilt } from './builders/index.js';
 import { addHandPieces, DEFAULT_HAND } from './builders/hands.js';
 import crew from '../data/nexus/models.js';
@@ -64,8 +67,24 @@ async function loadBuiltIns() {
 const USER_PROPS = {};   // static .cmf files opened in the app, by key
 const propLabel = (k) => USER_PROPS[k]?.name || PROPS[k] || k;
 
+// Ships: the four .glb ships (data/ships), each loaded when first chosen. Their parts (shown, moved, copied) are in state.shipParts.
+// (a static .glb opened in the app is added here too, by its key)
+const SHIP_FILES = { merchant: 'Merchant ship', trading_merchant: 'Trading merchant', fishing_boat: 'Fishing boat', frigate: 'Large frigate', pirate: 'Pirate ship' };
+const SHIPS = {};
+async function loadShip(key) {
+  if (!SHIPS[key]) SHIPS[key] = parseShip(await (await fetch(`data/ships/${key}.glb`)).arrayBuffer(), SHIP_FILES[key]);
+  return SHIPS[key];
+}
+const partsOf = () => (state.shipParts[state.ship] ||= startParts(SHIPS[state.ship], PART_NAMES[state.ship]));
+let shipIds = 0;
+
 // Saves the selected custom model as a .cmf file (the edited sizes and the current mesh, with its rig and textures)
 function exportCmf() {
+  if (state.mode === 'ships') {
+    const model = mergeParts(SHIPS[state.ship], partsOf());
+    if (!model) { $('glbStatus').textContent = 'Show at least one part to export.'; return; }
+    return saveBytes(encodeCmf(model), exportFileName(model.name));
+  }
   if (state.mode === 'props') {
     const g = rig.propMesh.geometry, { prop } = rig;
     const bytes = encodeCmf({ name: prop.label, nv: prop.nv, nt: g.index.count / 3, position: g.attributes.position.array, normal: g.attributes.normal.array, uv: g.attributes.uv.array, index: g.index.array, textures: { base: prop.texture } });
@@ -127,7 +146,7 @@ const MESH_PARTS = [
 ];
 const sides = id => (['torso', 'neck', 'head', 'chest'].includes(id) ? [id] : [id + 'L', id + 'R']);
 
-const state = { mode: 'mesh', kind: 'ruen', preset: 'default', prop: 'well', clip: 'idle', t: 0, playing: true, speed: 1, loop: true, bones: false, wire: false, edits: {}, figure: {} };
+const state = { mode: 'mesh', kind: 'ruen', preset: 'default', prop: 'well', ship: 'merchant', shipParts: {}, shipSel: null, clip: 'idle', t: 0, playing: true, speed: 1, loop: true, bones: false, wire: false, edits: {}, figure: {} };
 let rig = null, yaw = 0.5, pitch = 0.2, dist = 4.2;
 const target = new THREE.Vector3(0, 0.9, 0);
 
@@ -215,22 +234,31 @@ function applyMeshEdits() {
 // Built figures are rebuilt from the sizes; the viewer keeps the wireframe setting
 function rebuild() {
   if (rig) scene.remove(rig.root);
+  rig = null;
   const preset = PRESETS[state.preset];
-  useClips(state.mode === 'mesh' ? 'nexus' : (preset.clips || 'nexus'));
-  if (state.mode === 'mesh') rig = buildMeshRig();
-  else if (state.mode === 'props') rig = USER_PROPS[state.prop] ? buildPropFromModel(USER_PROPS[state.prop], state.prop) : buildProp(state.prop);
-  else if (preset.creature) { rig = buildCreature(preset.creature); rig.creature = true; }
-  else if (preset.own) { const c = buildCreature2(preset.own, preset.variant); rig = { root: c.group, own: c, t: 0, creature: true }; }
-  else if (preset.builder) rig = buildBuilt(preset.builder, BUILDERS[preset.builder].deform ? state.edits : state.figure);
-  else rig = addHandPieces(buildFigure(state.figure, preset), preset.colours?.skin ?? 0x8fa0bb, DEFAULT_HAND);
-  scene.add(rig.root);
-  if (rig.mesh) applyMeshEdits();
+  if (state.mode === 'ships') {                         // no clips for a ship: it is still, and its parts are the edit
+    CLIPS = {}; CLIP_NAMES = [];
+    if (SHIPS[state.ship]) { rig = buildShipRig(SHIPS[state.ship]); scene.add(rig.root); syncShip(rig, partsOf(), state.shipSel); }
+  } else {
+    useClips(state.mode === 'mesh' ? 'nexus' : (preset.clips || 'nexus'));
+    if (state.mode === 'mesh') rig = buildMeshRig();
+    else if (state.mode === 'props') rig = USER_PROPS[state.prop] ? buildPropFromModel(USER_PROPS[state.prop], state.prop) : buildProp(state.prop);
+    else if (preset.creature) { rig = buildCreature(preset.creature); rig.creature = true; }
+    else if (preset.own) { const c = buildCreature2(preset.own, preset.variant); rig = { root: c.group, own: c, t: 0, creature: true }; }
+    else if (preset.builder) rig = buildBuilt(preset.builder, BUILDERS[preset.builder].deform ? state.edits : state.figure);
+    else rig = addHandPieces(buildFigure(state.figure, preset), preset.colours?.skin ?? 0x8fa0bb, DEFAULT_HAND);
+    scene.add(rig.root);
+    if (rig.mesh) applyMeshEdits();
+  }
   makeOverlay();
-  overlay.visible = state.bones && !rig.static && !rig.creature;
-  $('exportName').value = rig.static ? (rig.prop.label || '') : (NAMES[state.kind] || state.kind);
+  overlay.visible = state.bones && !!rig && !rig.static && !rig.creature;
+  $('exportName').value = !rig ? (SHIPS[state.ship]?.name || '') : rig.static ? (rig.prop.label || '') : (NAMES[state.kind] || state.kind);
   setWire(state.wire);
   updateOverlay();
 }
+
+// Frames a ship (it is long and low): the camera backs off and looks at its middle
+function frameShip() { yaw = 0.5; pitch = 0.35; dist = 13; target.set(0, 1.2, 0); }
 
 // Mirrors the arm lean of a custom mesh so the arms hang straight down, as the clips assume (ported from Nexus characters.js)
 const zq = new THREE.Quaternion(), zn = new THREE.Quaternion(), Z = new THREE.Vector3(0, 0, 1);
@@ -275,6 +303,10 @@ function renderKinds() {
 
 function renderPresets() {
   const box = $('presets'); box.textContent = '';
+  if (state.mode === 'ships') {
+    for (const [id, label] of Object.entries(SHIP_FILES)) box.append(chip(label, id === state.ship, () => selectShip(id)));
+    return;
+  }
   if (state.mode === 'props') {
     for (const [id, label] of [...Object.entries(PROPS), ...Object.entries(USER_PROPS).map(([k, m]) => [k, m.name])]) box.append(chip(label, id === state.prop, () => { state.prop = id; rebuild(); renderPresets(); updateInfo(); }));
     return;
@@ -322,9 +354,92 @@ function stepClip(dir) {
 const REGIONS = [['Head & neck', ['head', 'neck']], ['Torso', ['chest', 'torso', 'shoulder', 'pelvis']], ['Arms', ['upperArm', 'forearm', 'hand']], ['Legs & feet', ['thigh', 'shin', 'foot']]];
 const openRegions = new Set();   // which regions are open, kept across redraws
 
+// Chooses a ship: loads it the first time, then shows it with its own parts
+async function selectShip(key) {
+  if (key !== state.ship) state.shipSel = null;
+  state.ship = key; renderPresets();
+  try { await loadShip(key); } catch (err) { $('glbStatus').textContent = `Could not load ${SHIP_FILES[key]}: ${err.message}`; return; }
+  if (state.ship !== key || state.mode !== 'ships') return;     // the user picked another ship, or left the mode, meanwhile
+  frameShip(); rebuild(); renderPresets(); renderSliders(); updateInfo();
+}
+
+// The ship's parts: tick to show a part, click one to select it. The selected part can be moved, renamed, copied (a second sail,
+// another barrel) or removed. Copies share the source's geometry, so they cost little.
+function renderShipPanel() {
+  const box = $('sliders'), old = box.querySelector('.shiplist');
+  const keepScroll = old ? old.scrollTop : 0;
+  box.textContent = '';
+  if (!SHIPS[state.ship]) { const n = document.createElement('p'); n.className = 'note'; n.textContent = 'Loading the ship...'; box.append(n); return; }
+  const parts = partsOf(), sel = parts.find(p => p.id === state.shipSel), ship = SHIPS[state.ship];
+  const btn = (text, fn) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = text; b.addEventListener('click', fn); return b; };
+  const note = (text) => { const n = document.createElement('p'); n.className = 'note'; n.textContent = text; return n; };
+  const refresh = () => { syncShip(rig, partsOf(), state.shipSel); renderShipPanel(); };
+
+  box.append(note('Tick a part to show or hide it. Click a part to select it: move, rename, copy or remove it.'));
+  const row = document.createElement('div'); row.className = 'row';
+  const count = document.createElement('span'); count.className = 'note';
+  count.textContent = `${parts.filter(p => p.visible).length} of ${parts.length} shown`;
+  row.append(btn('Show all', () => { parts.forEach(p => { p.visible = true; }); refresh(); }),
+             btn('Reset parts', () => { state.shipParts[state.ship] = startParts(ship, PART_NAMES[state.ship]); state.shipSel = null; refresh(); }), count);
+  box.append(row);
+
+  const list = document.createElement('div'); list.className = 'shiplist';
+  parts.forEach((p, i) => {
+    const r = document.createElement('div'); r.className = 'shiprow' + (p.id === state.shipSel ? ' sel' : '');
+    const cb = Object.assign(document.createElement('input'), { type: 'checkbox', checked: p.visible });
+    cb.addEventListener('click', e => e.stopPropagation());
+    cb.addEventListener('change', () => {                         // only the mesh changes: the list keeps its place
+      p.visible = cb.checked; syncShip(rig, partsOf(), state.shipSel);
+      count.textContent = `${parts.filter(x => x.visible).length} of ${parts.length} shown`;
+    });
+    const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = p.name;
+    const sz = document.createElement('span'); sz.className = 'sz';
+    const s = ship.parts[p.src].size; sz.textContent = `${s[0]}×${s[1]}×${s[2]} m`;
+    r.append(cb, nm, sz);
+    r.addEventListener('click', () => { state.shipSel = p.id; renderShipPanel(); });
+    list.append(r);
+  });
+  box.append(list);
+  list.scrollTop = keepScroll;
+
+  if (!sel) { box.append(note('Select a part in the list to move, rename, copy or remove it.')); return; }
+  const editor = document.createElement('div'); editor.className = 'part';
+  const h = document.createElement('h3'); h.textContent = `Selected: ${sel.name}`;
+  editor.append(h);
+  const name = Object.assign(document.createElement('input'), { type: 'text', value: sel.name, placeholder: 'Name, for example Sail 2' });
+  name.addEventListener('change', () => { sel.name = name.value.trim() || sel.name; renderShipPanel(); });
+  editor.append(name);
+  // move along each axis: x is across the ship, y up, z along it (or the other way round, as the ship is built)
+  for (const [a, label] of [[0, 'Across (X)'], [1, 'Up (Y)'], [2, 'Along (Z)']]) {
+    const r = document.createElement('div'); r.className = 'slider';
+    const range = Object.assign(document.createElement('input'), { type: 'range', min: -6, max: 6, step: 0.05, value: sel.offset[a] });
+    const num = Object.assign(document.createElement('input'), { type: 'number', min: -6, max: 6, step: 0.05, value: sel.offset[a].toFixed(2), className: 'num' });
+    const put = (v) => { sel.offset[a] = v; range.value = v; num.value = v.toFixed(2); syncShip(rig, partsOf(), state.shipSel); };
+    range.addEventListener('input', () => put(+range.value));
+    num.addEventListener('change', () => put(clamp(+num.value || 0, -6, 6)));
+    const lab = document.createElement('span'); lab.textContent = label;
+    r.append(lab, range, num);
+    editor.append(r);
+  }
+  const acts = document.createElement('div'); acts.className = 'row';
+  acts.append(
+    btn('Copy', () => {
+      const c = { ...sel, id: 'c' + (++shipIds), name: `${sel.name} copy`, offset: [...sel.offset] };
+      c.offset[longAxis(ship)] += 1;                            // one metre further along the ship, to be moved from there
+      parts.splice(parts.indexOf(sel) + 1, 0, c);
+      state.shipSel = c.id; refresh();
+    }),
+    btn('Remove', () => { parts.splice(parts.indexOf(sel), 1); state.shipSel = null; refresh(); }),
+    btn('Back to place', () => { sel.offset = [0, 0, 0]; refresh(); }),
+  );
+  editor.append(acts);
+  box.append(editor);
+}
+
 // The size sliders for the current mode. Each one writes into the edits (mesh) or the factors (figure) and updates the body.
 function renderSliders() {
   const box = $('sliders'); box.textContent = '';
+  if (state.mode === 'ships') { renderShipPanel(); return; }
   if (state.mode === 'props' || (PRESETS[state.preset].creature || PRESETS[state.preset].own) && state.mode === 'figure') {
     const n = document.createElement('p'); n.className = 'note';
     n.textContent = state.mode === 'props' ? 'Buildings are fixed, as the game builds them.' : 'Creatures are fixed, as the game builds them.';
@@ -392,28 +507,41 @@ function renderModes() {
   $('modeMesh').classList.toggle('on', state.mode === 'mesh');
   $('modeFigure').classList.toggle('on', state.mode === 'figure');
   $('kinds').hidden = state.mode !== 'mesh';
-  $('presets').hidden = state.mode !== 'figure' && state.mode !== 'props';
+  $('presets').hidden = state.mode !== 'figure' && state.mode !== 'props' && state.mode !== 'ships';
   $('presetsHead').hidden = state.mode === 'mesh';
-  $('presetsHead').textContent = state.mode === 'props' ? 'Props' : 'Body';
+  $('presetsHead').textContent = state.mode === 'props' ? 'Props' : state.mode === 'ships' ? 'Ships' : 'Body';
   $('modeProps').classList.toggle('on', state.mode === 'props');
-  $('exportCmf').hidden = state.mode !== 'mesh' && state.mode !== 'props';
+  $('modeShips').classList.toggle('on', state.mode === 'ships');
+  $('motion').hidden = state.mode === 'props' || state.mode === 'ships';   // static models: no clips to play
+  $('sizesHead').textContent = state.mode === 'ships' ? 'Parts' : 'Sizes';
+  $('exportCmf').hidden = state.mode === 'figure';
   $('modeNote').textContent = state.mode === 'mesh'
     ? 'Custom meshes from the Nexus crew. Sizes blend the skin, so big changes stretch the mesh.'
     : state.mode === 'props'
       ? 'Buildings and structures from Nightfall Settlement. They are static: no sizes or motion.'
-      : (PRESETS[state.preset].creature || PRESETS[state.preset].own)
-        ? 'A creature from Deepward, moving with its own code. Play makes it move; pause makes it idle.'
-        : 'A figure built in code from primitives. Sizes rebuild the body, so it never stretches.';
+      : state.mode === 'ships'
+        ? 'Ships, each made of separate parts (sails, barrels, cannons). Hide a part, copy one for more, or remove it. Export keeps what is shown.'
+        : (PRESETS[state.preset].creature || PRESETS[state.preset].own)
+          ? 'A creature from Deepward, moving with its own code. Play makes it move; pause makes it idle.'
+          : 'A figure built in code from primitives. Sizes rebuild the body, so it never stretches.';
 }
 
 function setMode(m) {
   if (state.mode === m) return;
   state.mode = m; rebuild(); renderModes(); renderPresets(); renderSliders(); updateInfo();
+  if (m === 'ships') selectShip(state.ship);                   // loads the ship if it is not loaded yet
 }
 
 function updateInfo() {
   const c = CLIPS[state.clip];
-  $('info').textContent = `${state.mode === 'mesh' ? (NAMES[state.kind] || state.kind) : state.mode === 'props' ? propLabel(state.prop) : PRESETS[state.preset].label}${(PRESETS[state.preset].creature || PRESETS[state.preset].own) && state.mode !== 'props' ? ' · ' + (state.playing ? 'move' : 'idle') : state.mode === 'props' ? '' : ' · ' + state.clip} · ${state.t.toFixed(2)} / ${c ? c.d.toFixed(2) : '0'} s`;
+  const label = state.mode === 'mesh' ? (NAMES[state.kind] || state.kind) : state.mode === 'props' ? propLabel(state.prop)
+    : state.mode === 'ships' ? (SHIP_FILES[state.ship] || state.ship) : PRESETS[state.preset].label;
+  let mid = state.clip;
+  if (state.mode === 'ships') mid = SHIPS[state.ship] ? `${partsOf().filter(p => p.visible).length} of ${partsOf().length} parts` : '';
+  else if (state.mode === 'props') mid = '';
+  else if (state.mode === 'figure' && (PRESETS[state.preset].creature || PRESETS[state.preset].own)) mid = state.playing ? 'move' : 'idle';
+  const time = state.mode === 'ships' ? '' : `${state.t.toFixed(2)} / ${c ? c.d.toFixed(2) : '0'} s`;
+  $('info').textContent = [label, mid, time].filter(Boolean).join(' · ');
   if (c) { $('scrub').max = c.d; $('scrub').value = Math.min(state.t, c.d); }
   $('play').textContent = state.playing ? '❚❚ Pause' : '▶ Play';
 }
@@ -422,6 +550,7 @@ function wirePanel() {
   $('modeMesh').addEventListener('click', () => setMode('mesh'));
   $('modeFigure').addEventListener('click', () => setMode('figure'));
   $('modeProps').addEventListener('click', () => setMode('props'));
+  $('modeShips').addEventListener('click', () => setMode('ships'));
   $('clipFilter').addEventListener('input', renderClips);
   $('prevClip').addEventListener('click', () => stepClip(-1));
   $('nextClip').addEventListener('click', () => stepClip(1));
@@ -431,7 +560,7 @@ function wirePanel() {
   $('loop').addEventListener('change', e => { state.loop = e.target.checked; });
   $('speed').addEventListener('input', e => { state.speed = +e.target.value; $('speedV').textContent = state.speed.toFixed(2) + '×'; });
   $('scrub').addEventListener('input', e => { state.playing = false; state.t = +e.target.value; updateInfo(); });
-  $('bones').addEventListener('change', e => { state.bones = e.target.checked; if (overlay) overlay.visible = state.bones; });
+  $('bones').addEventListener('change', e => { state.bones = e.target.checked; if (overlay) overlay.visible = state.bones && !!rig && !rig.static && !rig.creature; });
   $('wire').addEventListener('change', e => setWire(e.target.checked));
   $('exportCmf').addEventListener('click', exportCmf);
   $('glbFile').addEventListener('change', async e => {
@@ -453,6 +582,15 @@ function wirePanel() {
         }
         DATA[key] = cmfToDataset(model, key);
         NAMES[key] = model.name;
+      } else if (!(parseGlb(buffer).json.skins || []).length) {
+        // no skeleton: a static model (a ship, a building), opened in Ships mode with its parts
+        SHIP_FILES[key] = file.name.replace(/\.glb$/i, '');
+        SHIPS[key] = parseShip(buffer, SHIP_FILES[key]);
+        state.mode = 'ships'; state.ship = key; state.shipSel = null;
+        frameShip(); rebuild(); renderModes(); renderPresets(); renderSliders(); updateInfo();
+        status.textContent = `Opened ${file.name} as a ship`;
+        e.target.value = '';
+        return;
       } else {
         DATA[key] = await convertGlb(buffer, key, { height: 1.8, texture: { encode: jpegTexture, blank: blankTexture } });
         NAMES[key] = file.name.replace(/\.glb$/i, '');
