@@ -23,6 +23,7 @@ import ruen from '../data/characters/ruen.js';
 import ceo from '../data/characters/ceo.js';
 import enforcer from '../data/characters/enforcer.js';
 import man from '../data/characters/medieval_man.js';
+import claymation from '../data/characters/claymation.js';
 import anims from '../data/anims.js';
 import animsDeepward from '../data/anims_deepward.js';
 
@@ -41,7 +42,7 @@ function useClips(name) {
   if (!CLIP_NAMES.includes(state.clip)) state.clip = CLIP_NAMES.includes('idle') ? 'idle' : CLIP_NAMES[0];
 }
 // The custom meshes: the Nexus crew, and the converted models (each in its own data file, from tools/convert_glb.py)
-const DATA = { ...Object.fromEntries(Object.keys(crew.meta).map(k => [k, crew])), yuna, kyle, player, ruen, ceo, enforcer, medieval_knight: knight, medieval_man: man };
+const DATA = { ...Object.fromEntries(Object.keys(crew.meta).map(k => [k, crew])), yuna, kyle, player, ruen, ceo, enforcer, medieval_knight: knight, medieval_man: man, claymation };
 let KINDS = Object.keys(DATA);
 let uploads = 0;
 // Custom models kept in the code (data/characters): loaded when the page starts, and listed with the others
@@ -107,7 +108,7 @@ function saveBytes(data, filename) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-const NAMES = { ruen: 'Ruen', kyle: 'Kyle', yuna: 'Yuna', player: 'Jin', husk: 'Husk', brute: 'Husk Brute', loader: 'Loader Mech', enforcer: 'Enforcer', ceo: 'The CEO', medieval_knight: 'Medieval knight', medieval_man: 'Medieval man' };
+const NAMES = { ruen: 'Ruen', kyle: 'Kyle', yuna: 'Yuna', player: 'Jin', husk: 'Husk', brute: 'Husk Brute', loader: 'Loader Mech', enforcer: 'Enforcer', ceo: 'The CEO', medieval_knight: 'Medieval knight', medieval_man: 'Medieval man', claymation: 'Claymation character' };
 // Custom-mesh sliders: one per body part. Parts with two sides apply to both (the torso, neck, head and chest have one).
 // linked: the length and the width move together (the hips: their overall width, with no length of their own).
 const MESH_PARTS = [

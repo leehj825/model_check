@@ -6,3 +6,5 @@
 - `skins/`: the adventurer from the game Claymation. `sets.js` holds the head pieces (the banded leather helmet and face, cut from `source/skin_sheet.jpg`); the body is painted in code by `src/builders/adventurer_skin.js`. In the viewer, pick Adventurer (Claymation) under Built in code.
 - Slash-while-moving clips in `anims.js`: `slashWalk1`, `slashRun1`, `slashWalk3`, `slashRun3`. Each is `slash1` or `slash3` for the pelvis, back, head and arms, with the legs (hips and knees) taken from `walk` or `run`, which keeps stepping under the slash. Made by `tools/make_slash_moves.mjs`.
 - Creatures from the game Claymation: `src/builders/creatures.js` builds ten, painted in code: the Moss Hopper, Crystal Crawler, Gloom Wisp, Rust Golem, Pebble Imp (monsters) and the Cloudling, Thumper (and a rosy one), Clockhen, Lantern Fox and Skywhale (animals). Pick them under Built in code; Play makes them walk and pause makes them idle.
+
+- `characters/claymation.js`: the Claymation character, converted from a rigged Mixamo-style `.glb` (`tools/convert_glb.py`, default height 1.8 m). Listed in the viewer as "Claymation character".
