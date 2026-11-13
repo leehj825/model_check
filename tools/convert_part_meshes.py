@@ -97,6 +97,30 @@ def rod_triangles(P, I, s, thin=0.024, step=0.002, minlen=0.012):
 
 
 # ------------------------------------------------------------------------------------------------------------------- helpers
+# Claymation (parts), as a share of its height 1.76: legs (floor to the tops of the thighs), trunk, head, arm (shoulder to the hand's end,
+# hanging), and how far the arm's top is below the trunk's top
+REF = {'leg': 0.403, 'torso': 0.358, 'head': 0.227, 'arm': 0.403, 'arm_drop': 0.017}
+
+
+def neck_of(piece, sg, s9):
+    """Where a forearm-and-hand mesh narrows or widens into the hand: the x of the biggest jump in the cross-section between bins 1 cm
+    wide (None when there is no clear one). `sg` is the side (+1 or -1): x grows away from the body on +1."""
+    P = piece.pts(); x = P[:, 0] * sg; step = 0.01 * s9; lo = x.min()
+    prof = []
+    for a in np.arange(lo, x.max(), step):
+        m = (x >= a) & (x < a + step)
+        prof.append(np.ptp(P[m][:, 1]) + np.ptp(P[m][:, 2]) if m.sum() >= 3 else None)
+    best, at, last = 0.0, None, None
+    for i in range(1, len(prof) - 1):
+        if prof[i] is None: continue
+        if last is not None and 2 <= last[0] and i < len(prof) - 2:
+            j = abs(prof[i] - last[1])
+            if j > best: best, at = j, lo + i * step
+        last = (i, prof[i])
+    ref = np.median([v for v in prof if v is not None])
+    return None if at is None or best < 0.3 * ref else at * sg
+
+
 def rot_z(p, origin, a):
     c, sn = np.cos(a), np.sin(a); d = p - origin
     return origin + np.stack([c * d[..., 0] - sn * d[..., 1], sn * d[..., 0] + c * d[..., 1], d[..., 2]], -1)
@@ -126,7 +150,8 @@ def main():
     ap.add_argument('glb'); ap.add_argument('name')
     ap.add_argument('--out', default='data/characters')
     ap.add_argument('--tex', type=int, default=2048, help='atlas size in pixels (every part gets a tile of it)')
-    ap.add_argument('--height', type=float, default=1.8)
+    ap.add_argument('--height', type=float, default=1.76, help='the height of Claymation (parts)')
+    ap.add_argument('--no-match', action='store_true', help='keep the file\'s own proportions instead of Claymation (parts)\'s')
     ap.add_argument('--keep-wires', action='store_true')
     ap.add_argument('--overlap', type=float, default=0.002, help='how far touching parts overlap, for a model 0.9 tall')
     args = ap.parse_args()
@@ -159,6 +184,28 @@ def main():
     for sg in (1, -1):
         print('%s side  arm: %s  leg: %s' % ('+x (L)' if sg > 0 else '-x (R)', ', '.join(p['name'] for p in arms[sg]), ', '.join(p['name'] for p in legs[sg])))
 
+    if not args.no_match:
+        # Claymation (parts) is the reference: its legs, trunk, head and arms are this share of the figure's height. Every group is
+        # scaled (whole, about a fixed point) to that share, so the characters have the same size of parts in the same places.
+        def scale_parts(group, f, anchor):
+            for p in group:
+                p['pos'] = anchor + f * (p['pos'] - anchor)
+                p['lo'] = anchor + f * (p['lo'] - anchor); p['hi'] = anchor + f * (p['hi'] - anchor); p['c'] = (p['lo'] + p['hi']) / 2
+        H = size
+        tr_lo_y = min(p['lo'][1] for p in trunk); tr_hi_y = max(p['hi'][1] for p in trunk)
+        hd_main = max(head, key=lambda p: float(np.prod(p['hi'] - p['lo'])))
+        f_head = REF['head'] * H / float(hd_main['hi'][1] - hd_main['lo'][1])
+        f_trunk = REF['torso'] * H / (tr_hi_y - tr_lo_y)
+        scale_parts(head, f_head, np.array([hd_main['c'][0], hd_main['lo'][1], hd_main['c'][2]]))
+        scale_parts(trunk, f_trunk, np.array([cx, tr_lo_y, float(np.mean([p['c'][2] for p in trunk]))]))
+        for sg in (1, -1):
+            lg = legs[sg]; f = REF['leg'] * H / (max(p['hi'][1] for p in lg) - min(p['lo'][1] for p in lg))
+            scale_parts(lg, f, np.array([float(np.mean([p['c'][0] for p in lg])), min(p['lo'][1] for p in lg), float(np.mean([p['c'][2] for p in lg]))]))
+            am = arms[sg]; xs = np.concatenate([[p['lo'][0], p['hi'][0]] for p in am])
+            f = REF['arm'] * H / float(np.ptp(xs))
+            inner = xs.min() if sg > 0 else xs.max()
+            scale_parts(am, f, np.array([inner, float(am[0]['c'][1]), float(am[0]['c'][2])]))
+        print('  proportions matched: head x%.2f, trunk x%.2f' % (f_head, f_trunk))
     pieces = []
     def add(p, bone, tag):
         pc = Piece(p, p['tri'], bone, tag); pieces.append(pc); return pc
@@ -170,6 +217,26 @@ def main():
         a = arms[sg]; n = len(a)
         roles = {2: ['sh', 'el'], 3: ['sh', 'el', 'wr'], 4: ['sh', 'sh', 'el', 'wr']}[n]
         arm_chain[L] = [add(p, r + L, 'arm') for p, r in zip(a, roles)]
+        if n == 3 and float(np.ptp(arm_chain[L][1].pts()[:, 0])) >= 0.17 * s9:    # a long middle part is upper arm and forearm in one: cut it
+            mid = arm_chain[L][1]; I = mid.part['idx'].reshape(-1, 3)[mid.tris]; cx_ = mid.part['pos'][I].mean(1)[:, 0] + mid.shift[0]
+            edges = np.arange(cx_.min(), cx_.max() + 0.01 * s9, 0.01 * s9); cnt = np.histogram(cx_, edges)[0]      # two blocks meet where
+            k = 2 + int(np.argmax(cnt[2:-2])) if len(cnt) > 5 else len(cnt) // 2                                    # their end faces pile up triangles
+            at = float((edges[k] + edges[k + 1]) / 2)
+            pieces.remove(mid)
+            below, above = split_piece(mid, 0, at, ('sh' + L, 'sh' + L))
+            upper, fore = (below, above) if sg > 0 else (above, below)
+            upper.tag, fore.tag, upper.bone, fore.bone = 'upper arm', 'forearm', 'sh' + L, 'el' + L
+            pieces += [upper, fore]; arm_chain[L] = [arm_chain[L][0], upper, fore, arm_chain[L][2]]
+            print('  %s arm: upper arm and forearm cut at x = %.3f' % (L, at))
+        if n == 2:                                                  # the second part is forearm and hand: cut it at the wrist if it shows one
+            at = neck_of(arm_chain[L][1], sg, s9)
+            if at is not None:
+                pieces.remove(arm_chain[L][1])
+                below, above = split_piece(arm_chain[L][1], 0, at, ('el' + L, 'el' + L))     # by x: below < at
+                inner, outer = (below, above) if sg > 0 else (above, below)
+                inner.tag, outer.tag, inner.bone, outer.bone = 'forearm', 'hand', 'el' + L, 'wr' + L
+                pieces += [inner, outer]; arm_chain[L] = [arm_chain[L][0], inner, outer]
+                print('  %s arm: forearm and hand cut at x = %.3f' % (L, at))
     # legs: thigh -> hip, shin -> knee, boot -> ankle. A leg that is one mesh is cut where the other leg's parts are.
     nlegs = max(len(legs[1]), len(legs[-1]))
     for sg in (1, -1):
@@ -205,7 +272,7 @@ def main():
     hip_top = {L: leg_chain[L][0].hi()[1] for L in 'LR'}
     thigh_top = float(np.mean(list(hip_top.values())))
     tr_lo = min(pc.lo()[1] for pc in pieces if pc.bone == 'torso')
-    d = tr_lo - (thigh_top - ov)
+    d = tr_lo - (thigh_top - 0.0227 * size)         # the thighs reach into the trunk's hem, as in Claymation (parts)
     trunk_dy = -d if d > 0 else 0.0
     for pc in pieces:
         if pc.bone in ('torso', 'head') or pc.bone[:2] in ('sh', 'el', 'wr'): pc.shift[1] += trunk_dy
@@ -213,7 +280,7 @@ def main():
     for pc in pieces:
         if pc.bone == 'head':
             hd_lo = min(q.lo()[1] for q in pieces if q.bone == 'head')
-            dd = hd_lo - (tr_hi - ov)
+            dd = hd_lo - (tr_hi - 0.008 * size)
             if dd > 0: pc.shift[1] -= dd
     heads = [pc for pc in pieces if pc.bone == 'head']          # a plume or crest on the head comes down onto it
     if len(heads) > 1:
@@ -299,6 +366,14 @@ def main():
             pos[sel, 0] += dx
             for x in ('sh', 'el', 'wr'): J[x + L] = J[x + L] + np.array([dx, 0, 0])
             print('  %s arm hangs %.4f from the torso side' % (L, dx))
+
+    if not args.no_match:                                       # the hanging arms start just below the top of the trunk, as in Claymation (parts)
+        top = pos[bone == BONES.index('torso')][:, 1].max()
+        for sg, L in ((1, 'L'), (-1, 'R')):
+            sel = np.isin(bone, [BONES.index(x + L) for x in ('sh', 'el', 'wr')])
+            dy = (top - REF['arm_drop'] * size) - pos[sel][:, 1].max()
+            pos[sel, 1] += dy
+            for x in ('sh', 'el', 'wr'): J[x + L] = J[x + L] + np.array([0, dy, 0])
 
     # --- centre on the hips, feet at y = 0, scale to the height
     ymin = pos[:, 1].min(); sc = args.height / (pos[:, 1].max() - ymin)
