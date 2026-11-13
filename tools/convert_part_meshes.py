@@ -216,6 +216,8 @@ def main():
     ap.add_argument('--height', type=float, default=1.76, help='the height of Claymation (parts)')
     ap.add_argument('--no-match', action='store_true', help='keep the file\'s own proportions instead of Claymation (parts)\'s')
     ap.add_argument('--keep-wires', action='store_true')
+    ap.add_argument('--apose', action='store_true', help='the arms hang at an angle (an A-pose, not a T-pose): each arm is first turned about its shoulder until it is level')
+    ap.add_argument('--head-cut', type=float, default=None, help='the y (in the file) where one mesh holding the body and the head is cut in two (a helmet joined to a chestplate)')
     ap.add_argument('--rod-width', type=float, default=0.03, help='how wide the connector rods are, for a model 0.9 tall (a thicker rod leaves stubs if this is too small)')
     ap.add_argument('--overlap', type=float, default=0.002, help='how far touching parts overlap, for a model 0.9 tall')
     args = ap.parse_args()
@@ -247,6 +249,31 @@ def main():
     parts = [p for p in parts if len(p['tri']) > 0]
     print('rod triangles removed:', {p['name']: int(p['rod'].sum()) for p in parts + gone if p['rod'].any()}, '| parts that were only a rod:', [p['name'] for p in gone])
 
+    # --- one mesh that holds the trunk and the head: cut where asked
+    if args.head_cut is not None:
+        for p in list(parts):
+            if p['lo'][1] < args.head_cut < p['hi'][1] and abs(p['c'][0]) < 0.12 * s9:
+                I = p['idx'].reshape(-1, 3); cen = p['pos'][I].mean(1)[:, 1]
+                low = dict(p, name=p['name'] + 'a', tri=p['tri'][cen[p['tri']] < args.head_cut]); high = dict(p, name=p['name'] + 'b', tri=p['tri'][cen[p['tri']] >= args.head_cut])
+                for q in (low, high):
+                    P = p['pos'][I[q['tri']].ravel()]; q['lo'], q['hi'] = P.min(0), P.max(0); q['c'] = (q['lo'] + q['hi']) / 2
+                parts.remove(p); parts += [low, high]
+                print('  %s cut at y = %.3f into body and head' % (p['name'], args.head_cut))
+                break
+    # --- an A-pose: each arm (the parts well out to the side) is turned about its shoulder until it is level, so that everything below works as for a T-pose
+    if args.apose:
+        for sg in (1, -1):
+            arm = sorted([p for p in parts if sg * p['c'][0] > 0.14 * s9], key=lambda p: sg * p['c'][0])
+            if len(arm) < 2: continue
+            pad, hand = arm[0], arm[-1]
+            pivot = np.array([pad['lo'][0] if sg > 0 else pad['hi'][0], pad['hi'][1] - 0.02 * s9, pad['c'][2]])
+            v = hand['c'] - pivot
+            a = -np.arctan2(v[1], v[0]) if sg > 0 else np.pi - np.arctan2(v[1], v[0])
+            a = (a + np.pi) % (2 * np.pi) - np.pi
+            for p in arm:
+                p['pos'] = rot_z(p['pos'], pivot, a); p['nor'] = rot_z(p['nor'], np.zeros(3), a)
+                P = p['pos'][p['idx'].reshape(-1, 3)[p['tri']].ravel()]; p['lo'], p['hi'] = P.min(0), P.max(0); p['c'] = (p['lo'] + p['hi']) / 2
+            print('  %s arm turned %.1f degrees to be level' % ('+x' if sg > 0 else '-x', np.degrees(a)))
     # --- which part is which, by where it is
     cx = float(np.mean([p['c'][0] for p in parts if abs(p['c'][0]) < 0.1 * s9]))
     head_y, trunk_y = 0.66 * s9, 0.36 * s9
