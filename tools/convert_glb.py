@@ -132,6 +132,8 @@ def main():
     ap.add_argument('--coat-legs', action='store_true', help='the coat in front of and between the legs (below the hips) is shared equally by both legs, so it does not pass through one')
     ap.add_argument('--coat-hug', type=float, default=0.7, help='how close the coat comes to the legs (0 = touching, 1 = unchanged)')
     ap.add_argument('--yaw', type=float, default=0, help='degrees to turn the model about the vertical axis first (for a model that faces +x)')
+    ap.add_argument('--rigid', action='store_true', help='hard skin weights: every vertex follows only its one strongest bone (the fingers go to the wrist), so each part '
+                    '(upper arm, forearm, hand, thigh, shin, foot, torso, head) bends on its own and never drags a neighbouring part')
     args = ap.parse_args()
 
     g = read_glb(args.glb)
@@ -157,6 +159,22 @@ def main():
         if not acc: acc = {ALL.index('hips'): 1.0}
         for k, (b, w) in enumerate(sorted(acc.items(), key=lambda e: -e[1])[:4]): si[v, k] = b; sw[v, k] = w
     sw /= np.maximum(sw.sum(1, keepdims=True), 1e-9)
+    if args.rigid:
+        # Hard weights. The finger joints are folded into the wrist first, so a hand moves as one piece; then each vertex keeps only
+        # the bone with the largest summed weight, at weight 1. Done before the arms and legs are straightened below, so those turns
+        # are rigid too (a part is turned whole, not stretched at its edge).
+        fold = {ALL.index(b): ALL.index('wr' + b[-2]) for b in ALL if b in FINGER_BONES}
+        dom = np.zeros(len(pos), np.int64)
+        for v in range(len(pos)):
+            tot = {}
+            for k in range(4):
+                if sw[v, k] > 0:
+                    b = fold.get(int(si[v, k]), int(si[v, k]))
+                    tot[b] = tot.get(b, 0) + sw[v, k]
+            dom[v] = max(tot.items(), key=lambda e: e[1])[0] if tot else ALL.index('hips')
+        si = np.zeros((len(pos), 4), np.int64); sw = np.zeros((len(pos), 4))
+        si[:, 0] = dom; sw[:, 0] = 1.0
+        print('rigid weights:', ', '.join('%s %d' % (ALL[b], n) for b, n in sorted(((b, int((dom == b).sum())) for b in set(dom.tolist())), key=lambda e: -e[1])))
 
     # --- joints: rest positions from the bind pose, and the arms swung down about the shoulders
     J = {b: np.array(g['jpos'][JOINT_SOURCE[b]]) for b in BONES}
