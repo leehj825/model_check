@@ -38,6 +38,13 @@ import claymationKnight from '../data/characters/claymation_knight.js';
 import claymationCultist from '../data/characters/claymation_cultist.js';
 import claymationGoblin from '../data/characters/claymation_goblin.js';
 import claymationBandit from '../data/characters/claymation_bandit.js';
+import weaponDagger from '../data/characters/weapon_dagger.js';
+import weaponBag from '../data/characters/weapon_bag.js';
+import weaponSword from '../data/characters/weapon_sword.js';
+import weaponShield from '../data/characters/weapon_shield.js';
+import weaponStaff from '../data/characters/weapon_staff.js';
+import weaponHammer from '../data/characters/weapon_hammer.js';
+import weaponAxe from '../data/characters/weapon_axe.js';
 import anims from '../data/anims.js';
 import animsDeepward from '../data/anims_deepward.js';
 
@@ -56,7 +63,7 @@ function useClips(name) {
   if (!CLIP_NAMES.includes(state.clip)) state.clip = CLIP_NAMES.includes('idle') ? 'idle' : CLIP_NAMES[0];
 }
 // The custom meshes: the Nexus crew, and the converted models (each in its own data file, from tools/convert_glb.py)
-const DATA = { ...Object.fromEntries(Object.keys(crew.meta).map(k => [k, crew])), yuna, kyle, player, ruen, ceo, enforcer, medieval_knight: knight, medieval_man: man, claymation, claymation_tripo: claymationTripo, claymation_parts: claymationParts, claymation_woman: claymationWoman, claymation_man: claymationMan, claymation_guard: claymationGuard, claymation_knight: claymationKnight, claymation_cultist: claymationCultist, claymation_goblin: claymationGoblin, claymation_bandit: claymationBandit };
+const DATA = { ...Object.fromEntries(Object.keys(crew.meta).map(k => [k, crew])), yuna, kyle, player, ruen, ceo, enforcer, medieval_knight: knight, medieval_man: man, claymation, claymation_tripo: claymationTripo, claymation_parts: claymationParts, claymation_woman: claymationWoman, claymation_man: claymationMan, claymation_guard: claymationGuard, claymation_knight: claymationKnight, claymation_cultist: claymationCultist, claymation_goblin: claymationGoblin, claymation_bandit: claymationBandit, weapon_dagger: weaponDagger, weapon_bag: weaponBag, weapon_sword: weaponSword, weapon_shield: weaponShield, weapon_staff: weaponStaff, weapon_hammer: weaponHammer, weapon_axe: weaponAxe };
 let KINDS = Object.keys(DATA);
 let uploads = 0;
 // Custom models kept in the code (data/characters): loaded when the page starts, and listed with the others
@@ -138,7 +145,7 @@ function saveBytes(data, filename) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-const NAMES = { ruen: 'Ruen', kyle: 'Kyle', yuna: 'Yuna', player: 'Jin', husk: 'Husk', brute: 'Husk Brute', loader: 'Loader Mech', enforcer: 'Enforcer', ceo: 'The CEO', medieval_knight: 'Medieval knight', medieval_man: 'Medieval man', claymation: 'Claymation character', claymation_tripo: 'Claymation (Tripo)', claymation_parts: 'Claymation (parts)', claymation_woman: 'Claymation woman', claymation_man: 'Claymation man', claymation_guard: 'Claymation guard', claymation_knight: 'Claymation knight', claymation_cultist: 'Claymation shadow cultist', claymation_goblin: 'Claymation goblin', claymation_bandit: 'Claymation bandit' };
+const NAMES = { ruen: 'Ruen', kyle: 'Kyle', yuna: 'Yuna', player: 'Jin', husk: 'Husk', brute: 'Husk Brute', loader: 'Loader Mech', enforcer: 'Enforcer', ceo: 'The CEO', medieval_knight: 'Medieval knight', medieval_man: 'Medieval man', claymation: 'Claymation character', claymation_tripo: 'Claymation (Tripo)', claymation_parts: 'Claymation (parts)', claymation_woman: 'Claymation woman', claymation_man: 'Claymation man', claymation_guard: 'Claymation guard', claymation_knight: 'Claymation knight', claymation_cultist: 'Claymation shadow cultist', claymation_goblin: 'Claymation goblin', claymation_bandit: 'Claymation bandit', weapon_dagger: 'Weapon: dagger', weapon_bag: 'Weapon: bag', weapon_sword: 'Weapon: sword', weapon_shield: 'Weapon: shield', weapon_staff: 'Weapon: staff', weapon_hammer: 'Weapon: hammer', weapon_axe: 'Weapon: axe' };
 // Custom-mesh sliders: one per body part. Parts with two sides apply to both (the torso, neck, head and chest have one).
 // linked: the length and the width move together (the hips: their overall width, with no length of their own).
 const MESH_PARTS = [
@@ -157,7 +164,7 @@ const MESH_PARTS = [
 ];
 const sides = id => (['torso', 'neck', 'head', 'chest'].includes(id) ? [id] : [id + 'L', id + 'R']);
 
-const state = { mode: 'mesh', kind: 'ruen', preset: 'default', prop: 'well', ship: 'merchant', shipParts: {}, shipSel: null, clip: 'idle', t: 0, playing: true, speed: 1, loop: true, bones: false, wire: false, edits: {}, figure: {} };
+const state = { mode: 'mesh', kind: 'ruen', preset: 'default', prop: 'well', ship: 'merchant', shipParts: {}, shipSel: null, clip: 'idle', t: 0, playing: true, speed: 1, loop: true, bones: false, wire: false, edits: {}, figure: {}, hands: { R: '', L: '' } };
 let rig = null, yaw = 0.5, pitch = 0.2, dist = 4.2;
 const target = new THREE.Vector3(0, 0.9, 0);
 
@@ -242,6 +249,45 @@ function applyMeshEdits() {
   rig.editedJoints = joints;
 }
 
+// ------------------------------------------------------------------ hand items
+// A weapon or tool in each hand of a character: the baked models of data/characters/weapon_*.js, each with its grip at the origin and
+// its length along +y. They ride on the wrist joints (so they follow the clips) and are held as the Claymation game holds them: the
+// right hand tilted so the blade stands up and a little forward, the left hand the mirror of it, a shield on the arm with its face out.
+const HAND_ITEMS = [['sword', 'Sword'], ['dagger', 'Dagger'], ['axe', 'Axe'], ['staff', 'Crystal staff'], ['hammer', 'Hammer'], ['shield', 'Shield'], ['bag', 'Bag']];
+const handCache = {};
+function handObject(key) {
+  const name = 'weapon_' + key, char = handCache[key] || (handCache[key] = decode(DATA[name], name));
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(char.pos), 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(char.nor, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(char.uv, 2));
+  geo.setIndex(new THREE.BufferAttribute(char.index, 1));
+  const mat = new THREE.MeshStandardMaterial({ map: handTexture(char.base), roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
+  return new THREE.Mesh(geo, mat);
+}
+const handTextures = {};
+function handTexture(src) { return handTextures[src] || (handTextures[src] = (() => { const t = new THREE.TextureLoader().load(src); t.flipY = false; t.encoding = THREE.sRGBEncoding; return t; })()); }
+
+function attachHandItems() {
+  if (!rig || !rig.j || rig.static) return;
+  for (const side of ['R', 'L']) {
+    const key = state.hands[side], joint = rig.j['wr' + side];
+    if (!key || !joint) continue;
+    const mesh = handObject(key), holder = new THREE.Group(), sg = side === 'R' ? 1 : -1;
+    if (key === 'shield') {                                     // strapped to the arm, its face outwards and its top up
+      mesh.rotation.set(0, sg * Math.PI / 2, 0); mesh.scale.setScalar(0.62 / 0.75);
+      holder.position.set(0.12 * sg, -0.12, 0.02);
+    } else if (key === 'bag') {                                 // carried: it hangs from the fist
+      holder.position.set(0, -0.2, 0);
+    } else {
+      holder.quaternion.set(0.7931, -0.1585 * sg, 0.1425 * sg, 0.5706);    // blade up and a little forward from the forearm
+      holder.position.set(-0.003 * sg, -0.09, -0.002);
+      mesh.rotation.y = ['sword', 'dagger'].includes(key) ? Math.PI / 2 : key === 'axe' ? -Math.PI / 2 : 0;
+    }
+    holder.add(mesh); joint.add(holder);
+  }
+}
+
 // Built figures are rebuilt from the sizes; the viewer keeps the wireframe setting
 function rebuild() {
   if (rig) scene.remove(rig.root);
@@ -260,6 +306,7 @@ function rebuild() {
     else rig = addHandPieces(buildFigure(state.figure, preset), preset.colours?.skin ?? 0x8fa0bb, DEFAULT_HAND);
     scene.add(rig.root);
     if (rig.mesh) applyMeshEdits();
+    attachHandItems();
   }
   makeOverlay();
   overlay.visible = state.bones && !!rig && !rig.static && !rig.creature;
@@ -310,6 +357,17 @@ const chip = (text, on, pick) => { const b = document.createElement('button'); b
 function renderKinds() {
   const box = $('kinds'); box.textContent = '';
   for (const k of KINDS) box.append(chip(NAMES[k] || k, k === state.kind, () => { state.kind = k; rebuild(); renderKinds(); updateInfo(); }));
+}
+
+function renderHands() {
+  const box = $('hands'); box.textContent = '';
+  for (const [side, label] of [['R', 'Right hand'], ['L', 'Left hand']]) {
+    const row = document.createElement('div'); row.className = 'chips';
+    const name = document.createElement('span'); name.className = 'note'; name.textContent = label + ': '; row.append(name);
+    row.append(chip('None', !state.hands[side], () => { state.hands[side] = ''; rebuild(); renderHands(); }));
+    for (const [k, text] of HAND_ITEMS) row.append(chip(text, state.hands[side] === k, () => { state.hands[side] = k; rebuild(); renderHands(); }));
+    box.append(row);
+  }
 }
 
 function renderPresets() {
@@ -518,6 +576,7 @@ function renderModes() {
   $('modeMesh').classList.toggle('on', state.mode === 'mesh');
   $('modeFigure').classList.toggle('on', state.mode === 'figure');
   $('kinds').hidden = state.mode !== 'mesh';
+  $('handsHead').hidden = $('hands').hidden = state.mode !== 'mesh';
   $('presets').hidden = state.mode !== 'figure' && state.mode !== 'props' && state.mode !== 'ships';
   $('presetsHead').hidden = state.mode === 'mesh';
   $('presetsHead').textContent = state.mode === 'props' ? 'Props' : state.mode === 'ships' ? 'Ships' : 'Body';
@@ -703,6 +762,6 @@ function frame(now) {
 
 // ------------------------------------------------------------------ start
 resize(); wireCamera(); wirePanel();
-rebuild(); renderKinds(); renderPresets(); renderClips(); renderModes(); renderSliders(); updateInfo();
+rebuild(); renderKinds(); renderHands(); renderPresets(); renderClips(); renderModes(); renderSliders(); updateInfo();
 requestAnimationFrame(frame);
 loadBuiltIns();
