@@ -407,8 +407,9 @@ def main():
             edge = sg * (prev.edge_hi(0) - cx) if sg > 0 else sg * (prev.edge_lo(0) - cx)
             mine = sg * (ch[k].edge_lo(0) - cx) if sg > 0 else sg * (ch[k].edge_hi(0) - cx)
             gap = mine - edge
+            tuck = 0.02 * s9 if ch[k].bone == prev.bone else 0.0       # the bare upper arm goes a little way into its sleeve (one piece), hiding the seam
             if gap > -ov:
-                for q in ch[k:]: q.shift[0] -= sg * (gap + ov)
+                for q in ch[k:]: q.shift[0] -= sg * (gap + ov + tuck)
 
     # --- the joints, from where the parts ended up
     J = {}
