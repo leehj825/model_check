@@ -38,6 +38,8 @@ Conventions: a skinned mesh with a Mixamo-style skeleton (Hips, Spine, Neck, Lef
 
 `--rigid` gives hard skin weights: each vertex follows only its one strongest joint (the fingers go to the wrist), so every part (head, torso, upper arm, forearm, hand, thigh, shin, foot) bends on its own and never drags a neighbouring part. The Claymation (Tripo) character is converted this way (`python3 tools/convert_glb.py model.glb claymation_tripo --rigid`) and sits beside the other Claymation character in the viewer.
 
+`tools/convert_parts.py` converts a different kind of .glb: a character made of separate parts (a T-pose, one mesh per part, no skeleton, thin connector rods between the parts). It removes the connector rods, cuts the parts where a rod sat, and binds every piece rigidly to one joint of the rig, so each piece moves on its own and never drags another. The Claymation (parts) character is made this way (`python3 tools/convert_parts.py parts.glb claymation_parts`).
+
 ## Creatures and props
 
 - **Built in code > Spider, Wolf, Boar, Mimic (Deepward):** the game's own creature builders and motion (`src/builders/deepward.js`). Play makes them move, pause makes them idle.
