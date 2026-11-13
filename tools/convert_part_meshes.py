@@ -132,7 +132,8 @@ def cap_holes(p):
             if not ok or len(loop) < 3: continue
             vs = []
             for w in loop:
-                best = max(corners[w], key=lambda i: luma(p['uv'][i])); vs.append(best)
+                cs = sorted(corners[w], key=lambda i: luma(p['uv'][i])); top = cs[len(cs) // 2:]      # the lighter half (the rod is black)
+                vs.append(top[len(top) // 2])
             c_pos = p['pos'][vs].mean(0); c_nor = p['nor'][vs].mean(0); c_nor /= max(np.linalg.norm(c_nor), 1e-9)
             c_uv = p['uv'][vs].mean(0)
             n0 = base; pos.append(c_pos[None]); nor.append(c_nor[None]); uv.append(c_uv[None]); base += 1
@@ -183,19 +184,28 @@ class Piece:
     """Some triangles of a part, bound to one bone. `shift` moves it (to touch its neighbours)."""
     def __init__(self, part, tris, bone, tag):
         self.part, self.tris, self.bone, self.tag = part, np.array(sorted(tris), int), bone, tag
-        self.shift = np.zeros(3)
+        self.shift = np.zeros(3); self.clean = None
         I = part['idx'].reshape(-1, 3)[self.tris]; self.verts = np.unique(I.ravel())
     def pts(self):
         return self.part['pos'][self.verts] + self.shift
-    def lo(self): return self.pts().min(0)
-    def hi(self): return self.pts().max(0)
+    def core(self):
+        """The vertices of the triangles that lie wholly on this piece's side of a cut (the triangles a cut splits leave ragged tips)."""
+        if self.clean is None or not self.clean.any(): return self.pts()
+        I = self.part['idx'].reshape(-1, 3)[self.tris[self.clean]]
+        return self.part['pos'][np.unique(I.ravel())] + self.shift
+    def lo(self): return self.core().min(0)
+    def hi(self): return self.core().max(0)
+    def edge_lo(self, ax): return float(self.core()[:, ax].min())
+    def edge_hi(self, ax): return float(self.core()[:, ax].max())
     def ctr(self): return (self.lo() + self.hi()) / 2
 
 
 def split_piece(pc, axis, at, bones):
     """Cuts a piece at coordinate `at` along `axis`: [(piece below, bone), (piece above, bone)] by triangle centre."""
-    I = pc.part['idx'].reshape(-1, 3)[pc.tris]; cen = pc.part['pos'][I].mean(1)[:, axis]
-    return [Piece(pc.part, pc.tris[cen < at], bones[0], pc.tag + ' (lower)'), Piece(pc.part, pc.tris[cen >= at], bones[1], pc.tag + ' (upper)')]
+    I = pc.part['idx'].reshape(-1, 3)[pc.tris]; V = pc.part['pos'][I][:, :, axis]; cen = V.mean(1)
+    lo = Piece(pc.part, pc.tris[cen < at], bones[0], pc.tag + ' (lower)'); hi = Piece(pc.part, pc.tris[cen >= at], bones[1], pc.tag + ' (upper)')
+    lo.clean = V[cen < at].max(1) <= at; hi.clean = V[cen >= at].min(1) >= at
+    return [lo, hi]
 
 
 def main():
@@ -212,6 +222,7 @@ def main():
 
     parts = read_parts(args.glb)
     allp = np.concatenate([p['pos'] for p in parts]); size = float(np.ptp(allp[:, 1])); s9 = size / 0.9
+    for p in parts: p['s9'] = s9
     ov = args.overlap * s9
     # --- the rods
     for p in parts:
@@ -284,10 +295,16 @@ def main():
         roles = {2: ['sh', 'el'], 3: ['sh', 'el', 'wr'], 4: ['sh', 'sh', 'el', 'wr']}[n]
         arm_chain[L] = [add(p, r + L, 'arm') for p, r in zip(a, roles)]
         if n == 3 and float(np.ptp(arm_chain[L][1].pts()[:, 0])) >= 0.17 * s9:    # a long middle part is upper arm and forearm in one: cut it
-            mid = arm_chain[L][1]; I = mid.part['idx'].reshape(-1, 3)[mid.tris]; cx_ = mid.part['pos'][I].mean(1)[:, 0] + mid.shift[0]
-            edges = np.arange(cx_.min(), cx_.max() + 0.01 * s9, 0.01 * s9); cnt = np.histogram(cx_, edges)[0]      # two blocks meet where
-            k = 2 + int(np.argmax(cnt[2:-2])) if len(cnt) > 5 else len(cnt) // 2                                    # their end faces pile up triangles
-            at = float((edges[k] + edges[k + 1]) / 2)
+            mid = arm_chain[L][1]; I = mid.part['idx'].reshape(-1, 3)[mid.tris]; X = mid.part['pos'][I][:, :, 0] + mid.shift[0]
+            iv = sorted(zip(X.min(1), X.max(1))); reach = iv[0][1]; best, at = 0.0, None       # the empty stretch between the two blocks:
+            x0, x1 = iv[0][0], max(b for _, b in iv)                                          # where no triangle reaches
+            for a_, b_ in iv[1:]:
+                if a_ > reach and x0 + 0.2 * (x1 - x0) < (a_ + reach) / 2 < x1 - 0.2 * (x1 - x0) and a_ - reach > best: best, at = a_ - reach, float((a_ + reach) / 2)
+                reach = max(reach, b_)
+            if at is None or best < 0.003 * s9:
+                cx_ = X.mean(1); edges = np.arange(cx_.min(), cx_.max() + 0.01 * s9, 0.01 * s9); cnt = np.histogram(cx_, edges)[0]
+                k = 2 + int(np.argmax(cnt[2:-2])) if len(cnt) > 5 else len(cnt) // 2
+                at = float((edges[k] + edges[k + 1]) / 2)
             pieces.remove(mid)
             below, above = split_piece(mid, 0, at, ('sh' + L, 'sh' + L))
             upper, fore = (below, above) if sg > 0 else (above, below)
@@ -348,7 +365,7 @@ def main():
     for L in 'LR':                                             # each part sits on the one below, and everything above comes down with it
         ch = leg_chain[L]
         for k in range(len(ch) - 2, -1, -1):
-            gap = ch[k].lo()[1] - ch[k + 1].hi()[1]
+            gap = ch[k].edge_lo(1) - ch[k + 1].edge_hi(1)
             if gap > -ov:
                 for q in ch[:k + 1]: q.shift[1] -= gap + ov
     hip_top = {L: leg_chain[L][0].hi()[1] for L in 'LR'}
@@ -364,11 +381,14 @@ def main():
             hd_lo = min(q.lo()[1] for q in pieces if q.bone == 'head')
             dd = hd_lo - (tr_hi - 0.008 * size)
             if dd > 0: pc.shift[1] -= dd
+    crest = set()                                               # pieces on top of the head (a plume): they do not count towards the height
     heads = [pc for pc in pieces if pc.bone == 'head']          # a plume or crest on the head comes down onto it
     if len(heads) > 1:
         main = max(heads, key=lambda pc: float(np.prod(pc.hi() - pc.lo())))
         for pc in heads:
-            if pc is not main and pc.lo()[1] > main.hi()[1] - ov: pc.shift[1] -= pc.lo()[1] - (main.hi()[1] - ov)
+            if pc is main: continue
+            crest.add(id(pc))
+            if pc.lo()[1] > main.hi()[1] - ov: pc.shift[1] -= pc.lo()[1] - (main.hi()[1] - ov)
     for L in 'LR':                                             # the arm's parts line up on the sleeve's centre, so the arm is straight
         ch = arm_chain[L]; c0 = ch[0].ctr()
         for q in ch[1:]:
@@ -384,11 +404,12 @@ def main():
         if d > 0: ch[0].shift[0] -= sg * d
         for k in range(1, len(ch)):
             prev = ch[k - 1]
-            edge = sg * (prev.hi()[0] - cx) if sg > 0 else sg * (prev.lo()[0] - cx)
-            mine = sg * (ch[k].lo()[0] - cx) if sg > 0 else sg * (ch[k].hi()[0] - cx)
+            edge = sg * (prev.edge_hi(0) - cx) if sg > 0 else sg * (prev.edge_lo(0) - cx)
+            mine = sg * (ch[k].edge_lo(0) - cx) if sg > 0 else sg * (ch[k].edge_hi(0) - cx)
             gap = mine - edge
+            tuck = 0.02 * s9 if ch[k].bone == prev.bone else 0.0       # the bare upper arm goes a little way into its sleeve (one piece), hiding the seam
             if gap > -ov:
-                for q in ch[k:]: q.shift[0] -= sg * (gap + ov)
+                for q in ch[k:]: q.shift[0] -= sg * (gap + ov + tuck)
 
     # --- the joints, from where the parts ended up
     J = {}
@@ -424,16 +445,16 @@ def main():
     inset = 1.5 / T
 
     # --- one vertex array from the pieces, one bone per vertex
-    pos, nor, uv, idx, bone, base = [], [], [], [], [], 0
+    pos, nor, uv, idx, bone, base, crest_v = [], [], [], [], [], 0, []
     for pc in pieces:
         p = pc.part; I = p['idx'].reshape(-1, 3)[pc.tris]; used = np.unique(I.ravel()); remap = {int(v): i for i, v in enumerate(used)}
         col, row = tile_of[p['name']]
         u = np.clip(p['uv'][used], 0, 1)
         uvt = np.stack([(col + inset + u[:, 0] * (1 - 2 * inset)) / cols, (row + inset + u[:, 1] * (1 - 2 * inset)) / rows], 1)
         pos.append(p['pos'][used] + pc.shift); nor.append(p['nor'][used]); uv.append(uvt)
-        idx.append(np.vectorize(remap.get)(I).ravel() + base); bone += [BONES.index(pc.bone)] * len(used); base += len(used)
+        idx.append(np.vectorize(remap.get)(I).ravel() + base); bone += [BONES.index(pc.bone)] * len(used); base += len(used); crest_v += [id(pc) in crest] * len(used)
         print('  %-14s %-10s -> %-6s %5d triangles' % (p['name'], pc.tag, pc.bone, len(pc.tris)))
-    pos = np.concatenate(pos); nor = np.concatenate(nor); uv = np.concatenate(uv); idx = np.concatenate(idx); bone = np.array(bone)
+    pos = np.concatenate(pos); nor = np.concatenate(nor); uv = np.concatenate(uv); idx = np.concatenate(idx); bone = np.array(bone); crest_v = np.array(crest_v, bool)
     if len(pos) > 65535: sys.exit(f'{len(pos)} vertices: over the 65535 the 16-bit index can hold')
 
     # --- the arms hang straight down: each arm is turned whole about its shoulder, then slid against the torso's side
@@ -462,7 +483,7 @@ def main():
             for x in ('sh', 'el', 'wr'): J[x + L] = J[x + L] + np.array([0, dy, 0])
 
     # --- centre on the hips, feet at y = 0, scale to the height
-    ymin = pos[:, 1].min(); sc = args.height / (pos[:, 1].max() - ymin)
+    ymin = pos[:, 1].min(); sc = args.height / (pos[~crest_v][:, 1].max() - ymin)      # the plume stands above the height
     centre = np.array([J['hips'][0], 0, J['hips'][2]])
     X = lambda q: (np.asarray(q) - np.array([centre[0], ymin, centre[2]])) * sc
     pos = X(pos); J = {b: X(q) for b, q in J.items()}
