@@ -125,6 +125,8 @@ def main():
     ap.add_argument('--out', default='data/characters'); ap.add_argument('--tex', type=int, default=1024)
     ap.add_argument('--height', type=float, default=1.8, help='metres, feet to the top of the head')
     ap.add_argument('--keep-wires', action='store_true', help='keep the connector rods (for comparison)')
+    ap.add_argument('--keep-gaps', action='store_true', help='leave the pieces where the file has them, with the gaps the connector rods filled (by default the pieces are slid together until they touch)')
+    ap.add_argument('--overlap', type=float, default=0.002, help='how far neighbouring pieces overlap when they are slid together, in the file\'s units for a model 0.88 tall (a hairline crack would show with none)')
     args = ap.parse_args()
 
     parts, tex = read_parts(args.glb)
@@ -227,33 +229,86 @@ def main():
         c = (tlo + thi) / 2
         joint['leg' + L + '_x'] = float(c[0]); joint['leg' + L + '_z'] = float(c[2])
 
-    # --- joints in the file's own space (the T-pose)
+    # --- touching: the pieces are slid together along their limbs until neighbours meet (the boots stay where they are; each piece
+    # above is slid down to the one below it, so the figure gets shorter by the size of the gaps; the arms go down with the torso, and the
+    # forearm and the hand slide in along the arm). Neighbours overlap a little, so no crack shows.
+    shift = [np.zeros(3) for _ in pieces]
+    def find(bone, tag):
+        for i, (pp, tr, b, t) in enumerate(pieces):
+            if b == bone and t == tag and tr: return i
+        return None
+    def ext(i, axis):
+        """The stretch of a piece along an axis, from its big plates (the cuff and the block of a shin count; a stray sliver does not)."""
+        pp, tr = pieces[i][0], pieces[i][1]; I = pp['idx'].reshape(-1, 3); lo_, hi_ = 1e9, -1e9
+        for c in plates(pp)[0]:
+            if set(c) <= tr:
+                v = pp['pos'][np.unique(I[c].ravel())][:, axis]; lo_ = min(lo_, v.min()); hi_ = max(hi_, v.max())
+        if lo_ > hi_:
+            v = pp['pos'][np.unique(I[sorted(tr)].ravel())][:, axis]; lo_, hi_ = v.min(), v.max()
+        return float(lo_), float(hi_)
+    ov = 0.0 if args.keep_gaps else args.overlap * size / 0.88
+    if not args.keep_gaps:
+        for s_, L in ((1, 'L'), (-1, 'R')):
+            boot, shin, thigh = find('ank' + L, 'boot'), find('knee' + L, 'shin'), find('hip' + L, 'thigh')
+            shift[shin][1] = (ext(boot, 1)[1] - ov) - ext(shin, 1)[0]
+            shift[thigh][1] = (ext(shin, 1)[1] + shift[shin][1] - ov) - ext(thigh, 1)[0]
+        ti, hi_i = find('torso', 'torso'), find('head', 'head')
+        shift[ti][1] = min(ext(find('hip' + L, 'thigh'), 1)[1] + shift[find('hip' + L, 'thigh')][1] for L in 'LR') - ov - ext(ti, 1)[0]
+        shift[hi_i][1] = (ext(ti, 1)[1] + shift[ti][1] - ov) - ext(hi_i, 1)[0]
+        for s_, L in ((1, 'L'), (-1, 'R')):
+            names = [('sh' + L, 'sleeve'), ('sh' + L, 'upper arm (bare)'), ('el' + L, 'forearm'), ('wr' + L, 'hand')]
+            ids = [find(b, t) for b, t in names]
+            for i in ids:
+                if i is not None: shift[i][1] = shift[ti][1]                       # the whole arm goes down with the torso
+            inner = lambda i: ext(i, 0)[0] if s_ > 0 else ext(i, 0)[1]             # the edge of a piece nearer the body
+            outer = lambda i: ext(i, 0)[1] if s_ > 0 else ext(i, 0)[0]             # and the edge farther from it
+            prev = ids[1] if ids[1] is not None else ids[0]                        # the last piece before the forearm
+            prev_outer = outer(prev) + shift[prev][0]
+            for i in ids[2:]:
+                if i is None: continue
+                shift[i][0] = (prev_outer - s_ * ov) - inner(i)
+                prev_outer = outer(i) + shift[i][0]
+    sy = lambda i: shift[i][1]
+
+    # --- joints in the file's own space (the T-pose), worked out from where the pieces now are
     cz = lambda p: float((plates(p)[1][2] + plates(p)[2][2]) / 2)
     J = {}
-    arm_y = {}; arm_z = {}
-    for s, L in ((1, 'L'), (-1, 'R')):
-        sleeve, fore, hand = arms[s]
-        arm_y[L] = float((plates(sleeve)[1][1] + plates(sleeve)[2][1]) / 2); arm_z[L] = cz(sleeve)
-        J['sh' + L] = np.array([joint['sh' + L + '_x'], arm_y[L], arm_z[L]])
-        J['el' + L] = np.array([joint['el' + L + '_x'], arm_y[L], arm_z[L]])
-        J['wr' + L] = np.array([joint['wr' + L + '_x'], arm_y[L], arm_z[L]])
-        J['hip' + L] = np.array([joint['leg' + L + '_x'], joint['hip' + L + '_y'], joint['leg' + L + '_z']])
-        J['knee' + L] = np.array([joint['leg' + L + '_x'], joint['knee' + L + '_y'], joint['leg' + L + '_z']])
-        J['ank' + L] = np.array([joint['leg' + L + '_x'], joint['ank' + L + '_y'], joint['leg' + L + '_z']])
+    ti, hi_i = find('torso', 'torso'), find('head', 'head')
+    for s_, L in ((1, 'L'), (-1, 'R')):
+        sleeve, fore, hand = arms[s_]
+        arm_y = float((plates(sleeve)[1][1] + plates(sleeve)[2][1]) / 2) + sy(ti); arm_z = cz(sleeve)
+        thigh, shin, boot = find('hip' + L, 'thigh'), find('knee' + L, 'shin'), find('ank' + L, 'boot')
+        upper, fa, hd = find('sh' + L, 'upper arm (bare)'), find('el' + L, 'forearm'), find('wr' + L, 'hand')
+        # the elbow is where the upper arm ends and the forearm begins; the wrist, where the forearm ends and the hand begins
+        if upper is not None:
+            elbow_x = (ext(upper, 0)[1] if s_ > 0 else ext(upper, 0)[0]) - s_ * ov / 2
+        else:
+            elbow_x = joint['el' + L + '_x']
+        wrist_x = ((ext(fa, 0)[1] if s_ > 0 else ext(fa, 0)[0]) + shift[fa][0] - s_ * ov / 2) if not args.keep_gaps else joint['wr' + L + '_x']
+        J['sh' + L] = np.array([joint['sh' + L + '_x'], arm_y, arm_z])
+        J['el' + L] = np.array([elbow_x, arm_y, arm_z])
+        J['wr' + L] = np.array([wrist_x, arm_y, arm_z])
+        hip_y = ext(thigh, 1)[1] + sy(thigh)                                           # the top of the thigh block
+        knee_y = ((ext(thigh, 1)[0] + sy(thigh)) + (ext(shin, 1)[1] + sy(shin))) / 2   # where the thigh and the shin meet
+        ank_y = ((ext(shin, 1)[0] + sy(shin)) + (ext(boot, 1)[1] + sy(boot))) / 2      # where the shin's cuff and the boot meet
+        J['hip' + L] = np.array([joint['leg' + L + '_x'], hip_y, joint['leg' + L + '_z']])
+        J['knee' + L] = np.array([joint['leg' + L + '_x'], knee_y, joint['leg' + L + '_z']])
+        J['ank' + L] = np.array([joint['leg' + L + '_x'], ank_y, joint['leg' + L + '_z']])
     tl, th = plates(torso)[1], plates(torso)[2]
     hl, hh = plates(head)[1], plates(head)[2]
+    t_lo, t_hi = tl[1] + sy(ti), th[1] + sy(ti)
     J['hips'] = np.array([(J['hipL'][0] + J['hipR'][0]) / 2, (J['hipL'][1] + J['hipR'][1]) / 2 + 0.01 * size, (J['hipL'][2] + J['hipR'][2]) / 2])
-    J['torso'] = np.array([(tl[0] + th[0]) / 2, tl[1] + 0.30 * (th[1] - tl[1]), (tl[2] + th[2]) / 2])    # at the belt
-    J['head'] = np.array([(hl[0] + hh[0]) / 2, (th[1] + hl[1]) / 2, (hl[2] + hh[2]) / 2])              # at the neck, between torso and head
+    J['torso'] = np.array([(tl[0] + th[0]) / 2, t_lo + 0.30 * (t_hi - t_lo), (tl[2] + th[2]) / 2])    # at the belt
+    J['head'] = np.array([(hl[0] + hh[0]) / 2, (t_hi + hl[1] + sy(hi_i)) / 2, (hl[2] + hh[2]) / 2])    # at the neck, where torso and head meet
 
     # --- one vertex array from the pieces (only the vertices the kept triangles use), one bone per vertex
     pos, nor, uv, idx, bone, base = [], [], [], [], [], 0
-    for p, tris, b, tag in pieces:
+    for pi, (p, tris, b, tag) in enumerate(pieces):
         tris = sorted(tris)
         if not tris: continue
         I = p['idx'].reshape(-1, 3)[tris]
         used = np.unique(I.ravel()); remap = {int(v): i for i, v in enumerate(used)}
-        pos.append(p['pos'][used]); nor.append(p['nor'][used]); uv.append(p['uv'][used])
+        pos.append(p['pos'][used] + shift[pi]); nor.append(p['nor'][used]); uv.append(p['uv'][used])
         idx.append(np.vectorize(remap.get)(I).ravel() + base); bone += [BONES.index(b)] * len(used); base += len(used)
         print('  %-14s %-18s -> %-6s %5d triangles' % (p['name'], tag, b, len(tris)))
     pos = np.concatenate(pos); nor = np.concatenate(nor); uv = np.concatenate(uv); idx = np.concatenate(idx); bone = np.array(bone)
