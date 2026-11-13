@@ -6,6 +6,7 @@ import { decode } from './models.js';
 import { editLimbs } from './limbs.js';
 import { compile, sample } from './mocap.js';
 import { buildFigure, PARTS, PRESETS } from './figure.js';
+import { buildCreature2 } from './builders/creatures.js';
 import { convertGlb, jpegTexture, blankTexture, parseGlb } from './glb.js';
 import { encodeCmf, decodeCmf, cmfToDataset } from './cmf.js';
 import { buildCreature, animateCreature } from './builders/deepward.js';
@@ -45,7 +46,7 @@ function useClips(name) {
   if (!CLIP_NAMES.includes(state.clip)) state.clip = CLIP_NAMES.includes('idle') ? 'idle' : CLIP_NAMES[0];
 }
 // The custom meshes: the Nexus crew, and the converted models (each in its own data file, from tools/convert_glb.py)
-const DATA = { ...Object.fromEntries(Object.keys(crew.meta).map(k => [k, crew])), claymation, yuna, kyle, player, ruen, ceo, enforcer, medieval_knight: knight, medieval_man: man };
+const DATA = { ...Object.fromEntries(Object.keys(crew.meta).map(k => [k, crew])), yuna, kyle, player, ruen, ceo, enforcer, medieval_knight: knight, medieval_man: man, claymation };
 let KINDS = Object.keys(DATA);
 let uploads = 0;
 // Custom models kept in the code (data/characters): loaded when the page starts, and listed with the others
@@ -127,7 +128,7 @@ function saveBytes(data, filename) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-const NAMES = { claymation: 'Claymation', ruen: 'Ruen', kyle: 'Kyle', yuna: 'Yuna', player: 'Jin', husk: 'Husk', brute: 'Husk Brute', loader: 'Loader Mech', enforcer: 'Enforcer', ceo: 'The CEO', medieval_knight: 'Medieval knight', medieval_man: 'Medieval man' };
+const NAMES = { ruen: 'Ruen', kyle: 'Kyle', yuna: 'Yuna', player: 'Jin', husk: 'Husk', brute: 'Husk Brute', loader: 'Loader Mech', enforcer: 'Enforcer', ceo: 'The CEO', medieval_knight: 'Medieval knight', medieval_man: 'Medieval man', claymation: 'Claymation character' };
 // Custom-mesh sliders: one per body part. Parts with two sides apply to both (the torso, neck, head and chest have one).
 // linked: the length and the width move together (the hips: their overall width, with no length of their own).
 const MESH_PARTS = [
@@ -244,6 +245,7 @@ function rebuild() {
     if (state.mode === 'mesh') rig = buildMeshRig();
     else if (state.mode === 'props') rig = USER_PROPS[state.prop] ? buildPropFromModel(USER_PROPS[state.prop], state.prop) : buildProp(state.prop);
     else if (preset.creature) { rig = buildCreature(preset.creature); rig.creature = true; }
+    else if (preset.own) { const c = buildCreature2(preset.own, preset.variant); rig = { root: c.group, own: c, t: 0, creature: true }; }
     else if (preset.builder) rig = buildBuilt(preset.builder, BUILDERS[preset.builder].deform ? state.edits : state.figure);
     else rig = addHandPieces(buildFigure(state.figure, preset), preset.colours?.skin ?? 0x8fa0bb, DEFAULT_HAND);
     scene.add(rig.root);
@@ -439,7 +441,7 @@ function renderShipPanel() {
 function renderSliders() {
   const box = $('sliders'); box.textContent = '';
   if (state.mode === 'ships') { renderShipPanel(); return; }
-  if (state.mode === 'props' || PRESETS[state.preset].creature && state.mode === 'figure') {
+  if (state.mode === 'props' || (PRESETS[state.preset].creature || PRESETS[state.preset].own) && state.mode === 'figure') {
     const n = document.createElement('p'); n.className = 'note';
     n.textContent = state.mode === 'props' ? 'Buildings are fixed, as the game builds them.' : 'Creatures are fixed, as the game builds them.';
     box.append(n); return;
@@ -520,7 +522,7 @@ function renderModes() {
       ? 'Buildings and structures from Nightfall Settlement. They are static: no sizes or motion.'
       : state.mode === 'ships'
         ? 'Ships, each made of separate parts (sails, barrels, cannons). Hide a part, copy one for more, or remove it. Export keeps what is shown.'
-        : PRESETS[state.preset].creature
+        : (PRESETS[state.preset].creature || PRESETS[state.preset].own)
           ? 'A creature from Deepward, moving with its own code. Play makes it move; pause makes it idle.'
           : 'A figure built in code from primitives. Sizes rebuild the body, so it never stretches.';
 }
@@ -538,7 +540,7 @@ function updateInfo() {
   let mid = state.clip;
   if (state.mode === 'ships') mid = SHIPS[state.ship] ? `${partsOf().filter(p => p.visible).length} of ${partsOf().length} parts` : '';
   else if (state.mode === 'props') mid = '';
-  else if (state.mode === 'figure' && PRESETS[state.preset].creature) mid = state.playing ? 'move' : 'idle';
+  else if (state.mode === 'figure' && (PRESETS[state.preset].creature || PRESETS[state.preset].own)) mid = state.playing ? 'move' : 'idle';
   const time = state.mode === 'ships' ? '' : `${state.t.toFixed(2)} / ${c ? c.d.toFixed(2) : '0'} s`;
   $('info').textContent = [label, mid, time].filter(Boolean).join(' · ');
   if (c) { $('scrub').max = c.d; $('scrub').value = Math.min(state.t, c.d); }
@@ -673,7 +675,14 @@ let last = performance.now();
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   if (rig) {
-    if (rig.creature) animateCreature(rig, { mode: state.playing ? 'move' : 'idle', speed: 1 }, dt);
+    if (rig.own) {
+      // one of our own creatures: it walks while playing and idles when paused
+      rig.t += dt * (state.playing ? 9 : 2.5);
+      const c = rig.own, moving = state.playing, w = Math.sin(rig.t) * (moving ? 0.7 : 0);
+      if (c.legs.length === 4 && ['thumper', 'fox', 'cloudling'].includes(PRESETS[state.preset].own)) { c.legs[0].rotation.x = w; c.legs[3].rotation.x = w; c.legs[1].rotation.x = -w; c.legs[2].rotation.x = -w; }
+      c.update(rig.t, moving, false);
+      updateInfo();
+    } else if (rig.creature) animateCreature(rig, { mode: state.playing ? 'move' : 'idle', speed: 1 }, dt);
     else if (!rig.static) { pose(dt); updateOverlay(); }
     updateInfo();
   }

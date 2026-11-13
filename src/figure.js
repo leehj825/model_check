@@ -35,7 +35,6 @@ export const PARTS = [
 
 // The presets. Each keeps the source's proportions where the source gives numbers, and its colours. Anything the source
 // does not give stays at the default. These are close approximations built from primitives, not exact copies.
-
 export const PRESETS = {
   default: { label: 'Default', limb: 'round', body: 'round', head: 'sphere', hands: 'sphere', taper: {} },
   stranger: {
@@ -68,8 +67,13 @@ export const PRESETS = {
   },
 };
 
-// (The blocky adventurer of the game Claymation was replaced by the Claymation custom mesh, data/characters/claymation.js; see
-// src/builders/adventurer.js for the old box figure, which is no longer listed.)
+// The adventurer from the game Claymation. Its proportions are its own; the sliders of the vending figure stand in for it in figure mode.
+// Our own creatures (src/builders/creatures.js): five monsters and five animals, painted in code.
+const OWN = [['hopper', 'Moss Hopper'], ['crawler', 'Crystal Crawler'], ['wisp', 'Gloom Wisp'], ['golem', 'Rust Golem'], ['imp', 'Pebble Imp'],
+  ['cloudling', 'Cloudling'], ['thumper', 'Thumper'], ['thumper', 'Thumper (rosy)', 'rosy'], ['clockhen', 'Clockhen'], ['fox', 'Lantern Fox'], ['skywhale', 'Skywhale']];
+for (const [own, label, variant] of OWN) PRESETS['own_' + (variant ? own + '_' + variant : own)] = { label: label + ' (Claymation)', own, variant };
+
+PRESETS.adventurer = { ...PRESETS.vending, label: 'Adventurer (Claymation)', builder: 'adventurer' };
 
 const Y = new THREE.Vector3(0, 1, 0), ZERO = new THREE.Vector3();
 // Unit primitives. A round part is a cylinder of radius 1 and height 1 (centred), a square part a four-sided one whose
