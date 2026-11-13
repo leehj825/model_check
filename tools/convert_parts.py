@@ -325,6 +325,18 @@ def main():
         n = nor[sel]
         nor[sel] = np.stack([c * n[:, 0] - sn * n[:, 1], sn * n[:, 0] + c * n[:, 1], n[:, 2]], 1)
         for x in ('el', 'wr'): J[x + L] = rot_about(J[x + L], S, a)
+        # slide the hanging arm sideways until it rests against the torso's side (measured at the arm's own height)
+        tor = bone == BONES.index('torso')
+        upper = bone == BONES.index('sh' + L)            # the sleeve and upper arm: the part beside the chest
+        ylo, yhi = pos[upper][:, 1].min(), pos[upper][:, 1].max()
+        near = tor & (pos[:, 1] > ylo) & (pos[:, 1] < yhi)
+        if near.any() and sel.any():
+            side = np.percentile(s * pos[near][:, 0], 98)   # torso's outer face at that height
+            inner = np.percentile(s * pos[upper][:, 0], 2)   # arm's inner face (a few stray corner vertices ignored)
+            dx = s * (side - inner - ov)
+            pos[sel, 0] += dx
+            for x in ('sh', 'el', 'wr'): J[x + L] = J[x + L] + np.array([dx, 0, 0])
+            print('  %s arm slid %.4f sideways against the torso' % (L, dx))
 
     # --- centre on the hips, feet at y = 0, scale to the height
     ymin = pos[:, 1].min(); sc = args.height / (pos[:, 1].max() - ymin)
