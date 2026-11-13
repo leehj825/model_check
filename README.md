@@ -44,6 +44,8 @@ Conventions: a skinned mesh with a Mixamo-style skeleton (Hips, Spine, Neck, Lef
 
 `tools/convert_props.py` converts a .glb of weapons and tools (a dagger and a bag, a sword and a shield, a staff, a hammer, an axe) into one static module per prop, `data/characters/weapon_<name>.js`: the parts of a prop are packed into one texture, the prop is scaled to a length in metres and moved so that the point where a hand holds it is the origin, its length along +y (`python3 tools/convert_props.py sword.glb sword:0.85:0.14 shield:0.75:0.5`). They are in the picker as Weapon: dagger, bag, sword, shield, staff, hammer and axe.
 
+In the mesh mode, **Hand items** puts a weapon or tool in either hand of the selected character: sword, dagger, axe, crystal staff, hammer, shield or bag. They ride on the wrist joints, so they follow every clip, and are held as the Claymation game holds them (the blade up and a little forward; a shield on the arm with its face out). The choice stays when you pick another character. It is not part of an exported `.cmf`.
+
 ## Creatures and props
 
 - **Built in code > Spider, Wolf, Boar, Mimic (Deepward):** the game's own creature builders and motion (`src/builders/deepward.js`). Play makes them move, pause makes them idle.
