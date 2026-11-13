@@ -1,0 +1,337 @@
+#!/usr/bin/env python3
+"""Converts a .glb of a character made of separate part meshes (a T-pose, one mesh per part, each part with its OWN texture, no
+skeleton) into a character module for src/models.js, every part bound rigidly to one joint of the Nexus rig.
+
+usage:
+  python3 tools/convert_part_meshes.py <parts.glb> <name> [--out data/characters] [--tex 2048] [--height 1.8] [--keep-wires]
+
+These models (the Claymation game's villagers, guard and knight) have the same layout as the one convert_parts.py reads, but every
+mesh is one welded piece with its own picture, and the thin connector rods between the parts are separate meshes or sticks welded
+to a part. The converter
+  1. removes the rods: at each plane across an axis, if the triangles crossing it are only a rod wide, they are a rod;
+  2. finds the parts by where they are (head on top, trunk in the middle, arms out to the sides, legs below) and gives each to one
+     joint at full weight:  head -> head, trunk (tunic, belt, skirt) -> torso, sleeve and upper arm -> shL/shR, forearm -> elL/elR,
+     hand -> wrL/wrR, thigh -> hipL/hipR, shin -> kneeL/kneeR, boot -> ankL/ankR. A leg that is one mesh is cut where the other leg is;
+  3. slides the parts together along the limbs (boots stay, everything above comes down; arms go in to the torso) so they touch;
+  4. hangs the arms down (the rest pose the clips assume) and slides each against the torso's side;
+  5. packs the textures of all parts into one atlas and moves each part's UVs into its tile.
+Conventions as in convert_parts.py: feet at y = 0, facing +Z, Left = +x.
+"""
+import sys, os, io, json, base64, struct, argparse
+import numpy as np
+from PIL import Image
+
+BONES = ['hips', 'torso', 'head', 'hipL', 'kneeL', 'ankL', 'hipR', 'kneeR', 'ankR', 'shL', 'elL', 'wrL', 'shR', 'elR', 'wrR']
+CT = {5120: np.int8, 5121: np.uint8, 5122: np.int16, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}
+NN = {'SCALAR': 1, 'VEC2': 2, 'VEC3': 3, 'VEC4': 4}
+
+
+def read_parts(path):
+    """[{name, pos, nor, uv, idx, img}] for every mesh node, each with its own base colour image."""
+    d = open(path, 'rb').read()
+    if d[:4] != b'glTF': sys.exit(f'{path} is not a binary .glb file')
+    cl = struct.unpack('<I', d[12:16])[0]
+    j = json.loads(d[20:20 + cl]); off = 20 + cl
+    blob = d[off + 8:off + 8 + struct.unpack('<I', d[off:off + 4])[0]]
+
+    def acc(i):
+        a = j['accessors'][i]; bv = j['bufferViews'][a['bufferView']]; n = NN[a['type']]; dt = np.dtype(CT[a['componentType']])
+        return np.frombuffer(blob, dt, a['count'] * n, bv.get('byteOffset', 0) + a.get('byteOffset', 0)).reshape(-1, n)
+
+    parts = []
+    for n in j['nodes']:
+        if 'mesh' not in n: continue
+        pr = j['meshes'][n['mesh']]['primitives'][0]; a = pr['attributes']
+        tx = j['materials'][pr['material']]['pbrMetallicRoughness']['baseColorTexture']['index']
+        im = j['images'][j['textures'][tx]['source']]; bv = j['bufferViews'][im['bufferView']]
+        img = Image.open(io.BytesIO(blob[bv.get('byteOffset', 0):bv.get('byteOffset', 0) + bv['byteLength']])).convert('RGB')
+        t = np.array(n.get('translation', [0, 0, 0]), float)
+        parts.append(dict(name=n.get('name', f"part{n['mesh']}"), pos=acc(a['POSITION']).astype(float) + t,
+                          nor=acc(a['NORMAL']).astype(float), uv=acc(a['TEXCOORD_0']).astype(float),
+                          idx=acc(pr['indices']).ravel().astype(int), img=img))
+    if not parts: sys.exit('no meshes in the file')
+    return parts
+
+
+# ---------------------------------------------------------------------------------------------------------- the connector rods
+def _welded(P):
+    key = {}
+    return np.array([key.setdefault(tuple(np.round(q, 4)), len(key)) for q in P]), len(key)
+
+
+def _clusters(W, nw, mask):
+    par = list(range(nw))
+    def f(x):
+        while par[x] != x: par[x] = par[par[x]]; x = par[x]
+        return x
+    for k in np.nonzero(mask)[0]:
+        a, b, c = W[k]; par[f(b)] = f(a); par[f(c)] = f(a)
+    g = {}
+    for k in np.nonzero(mask)[0]: g.setdefault(f(W[k][0]), []).append(k)
+    return list(g.values())
+
+
+def rod_triangles(P, I, s, thin=0.024, step=0.002, minlen=0.012):
+    """A boolean mask of the triangles of connector rods. `s` is the model's size relative to 0.9 (the sizes are for 0.9 tall).
+    Across each axis, at every plane `step` apart, the triangles that cross the plane are looked at: if together they are no wider
+    than a rod (`thin`), and each is thin itself, they are rod. Short or tiny groups (a bevel grazing a plane) are dropped, and the
+    thin triangles that touch a rod are added (its ends, where it enters a block)."""
+    I = I.reshape(-1, 3); V = P[I]; lo = V.min(1); hi = V.max(1)
+    thin *= s; step *= s; minlen *= s
+    wire = np.zeros(len(I), bool)
+    for ax in range(3):
+        o = [a for a in range(3) if a != ax]
+        own = np.ptp(V[:, :, o], axis=1).max(1)
+        for c in np.arange(lo[:, ax].min(), hi[:, ax].max() + step, step):
+            m = (lo[:, ax] <= c) & (hi[:, ax] >= c)
+            if m.any() and np.ptp(V[m][:, :, o].reshape(-1, 2), axis=0).max() <= thin: wire |= m & (own <= thin)
+    W, nw = _welded(P); W = W[I]; out = np.zeros(len(I), bool)
+    for c in _clusters(W, nw, wire):
+        e = np.sort(np.ptp(P[I[c]].reshape(-1, 3), axis=0))
+        if e[2] >= minlen and e[1] <= thin * 1.5: out[c] = True
+    own = np.ptp(V, axis=1).max(1)
+    for _ in range(2):                                    # thin triangles that share a corner with a rod
+        vs = np.zeros(nw, bool); vs[W[out].ravel()] = True
+        out |= vs[W].any(1) & (own <= thin * 0.6) & ~out
+    return out
+
+
+# ------------------------------------------------------------------------------------------------------------------- helpers
+def rot_z(p, origin, a):
+    c, sn = np.cos(a), np.sin(a); d = p - origin
+    return origin + np.stack([c * d[..., 0] - sn * d[..., 1], sn * d[..., 0] + c * d[..., 1], d[..., 2]], -1)
+
+
+class Piece:
+    """Some triangles of a part, bound to one bone. `shift` moves it (to touch its neighbours)."""
+    def __init__(self, part, tris, bone, tag):
+        self.part, self.tris, self.bone, self.tag = part, np.array(sorted(tris), int), bone, tag
+        self.shift = np.zeros(3)
+        I = part['idx'].reshape(-1, 3)[self.tris]; self.verts = np.unique(I.ravel())
+    def pts(self):
+        return self.part['pos'][self.verts] + self.shift
+    def lo(self): return self.pts().min(0)
+    def hi(self): return self.pts().max(0)
+    def ctr(self): return (self.lo() + self.hi()) / 2
+
+
+def split_piece(pc, axis, at, bones):
+    """Cuts a piece at coordinate `at` along `axis`: [(piece below, bone), (piece above, bone)] by triangle centre."""
+    I = pc.part['idx'].reshape(-1, 3)[pc.tris]; cen = pc.part['pos'][I].mean(1)[:, axis]
+    return [Piece(pc.part, pc.tris[cen < at], bones[0], pc.tag + ' (lower)'), Piece(pc.part, pc.tris[cen >= at], bones[1], pc.tag + ' (upper)')]
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('glb'); ap.add_argument('name')
+    ap.add_argument('--out', default='data/characters')
+    ap.add_argument('--tex', type=int, default=2048, help='atlas size in pixels (every part gets a tile of it)')
+    ap.add_argument('--height', type=float, default=1.8)
+    ap.add_argument('--keep-wires', action='store_true')
+    ap.add_argument('--overlap', type=float, default=0.002, help='how far touching parts overlap, for a model 0.9 tall')
+    args = ap.parse_args()
+
+    parts = read_parts(args.glb)
+    allp = np.concatenate([p['pos'] for p in parts]); size = float(np.ptp(allp[:, 1])); s9 = size / 0.9
+    ov = args.overlap * s9
+    # --- the rods
+    for p in parts:
+        p['rod'] = np.zeros(len(p['idx']) // 3, bool) if args.keep_wires else rod_triangles(p['pos'], p['idx'], s9)
+        if len(p['idx']) // 3 < 60: p['rod'][:] = True            # a part this small is a connector between two parts
+        p['tri'] = np.nonzero(~p['rod'])[0]
+        P = p['pos'][p['idx'].reshape(-1, 3)[p['tri']].ravel()] if len(p['tri']) else p['pos']
+        p['lo'], p['hi'] = P.min(0), P.max(0); p['c'] = (p['lo'] + p['hi']) / 2
+    gone = [p for p in parts if len(p['tri']) == 0]
+    parts = [p for p in parts if len(p['tri']) > 0]
+    print('rod triangles removed:', {p['name']: int(p['rod'].sum()) for p in parts + gone if p['rod'].any()}, '| parts that were only a rod:', [p['name'] for p in gone])
+
+    # --- which part is which, by where it is
+    cx = float(np.mean([p['c'][0] for p in parts if abs(p['c'][0]) < 0.1 * s9]))
+    head_y, trunk_y = 0.66 * s9, 0.36 * s9
+    trunk = [p for p in parts if abs(p['c'][0] - cx) < 0.12 * s9 and trunk_y <= p['c'][1] < head_y]
+    head = [p for p in parts if abs(p['c'][0] - cx) < 0.12 * s9 and p['c'][1] >= head_y]
+    rest = [p for p in parts if p not in trunk and p not in head]
+    arms = {sg: sorted([p for p in rest if p['c'][1] >= 0.5 * s9 and np.sign(p['c'][0] - cx) == sg], key=lambda p: abs(p['c'][0] - cx)) for sg in (1, -1)}
+    legs = {sg: sorted([p for p in rest if p['c'][1] < 0.5 * s9 and np.sign(p['c'][0] - cx) == sg], key=lambda p: -p['c'][1]) for sg in (1, -1)}
+    for sg in (1, -1):
+        if len(arms[sg]) not in (2, 3, 4): sys.exit(f'{len(arms[sg])} arm parts on the {"+x" if sg > 0 else "-x"} side: expected 2 to 4')
+    print('head:', [p['name'] for p in head], '| trunk:', [p['name'] for p in trunk])
+    for sg in (1, -1):
+        print('%s side  arm: %s  leg: %s' % ('+x (L)' if sg > 0 else '-x (R)', ', '.join(p['name'] for p in arms[sg]), ', '.join(p['name'] for p in legs[sg])))
+
+    pieces = []
+    def add(p, bone, tag):
+        pc = Piece(p, p['tri'], bone, tag); pieces.append(pc); return pc
+    for p in head: add(p, 'head', 'head')
+    for p in trunk: add(p, 'torso', 'trunk')
+    # arms: a sleeve and maybe a bare upper arm -> shoulder, then forearm -> elbow, hand -> wrist (two parts: the second is forearm and hand)
+    arm_chain = {}
+    for sg, L in ((1, 'L'), (-1, 'R')):
+        a = arms[sg]; n = len(a)
+        roles = {2: ['sh', 'el'], 3: ['sh', 'el', 'wr'], 4: ['sh', 'sh', 'el', 'wr']}[n]
+        arm_chain[L] = [add(p, r + L, 'arm') for p, r in zip(a, roles)]
+    # legs: thigh -> hip, shin -> knee, boot -> ankle. A leg that is one mesh is cut where the other leg's parts are.
+    nlegs = max(len(legs[1]), len(legs[-1]))
+    for sg in (1, -1):
+        if len(legs[sg]) == 0: sys.exit('a leg has no parts')
+    ref = legs[1] if len(legs[1]) == nlegs else legs[-1]
+    cuts = [(ref[k]['lo'][1] + ref[k + 1]['hi'][1]) / 2 for k in range(nlegs - 1)]        # the y where one part ends and the next begins
+    leg_chain = {}
+    for sg, L in ((1, 'L'), (-1, 'R')):
+        ls = legs[sg]
+        if len(ls) < nlegs:
+            if len(ls) != 1: sys.exit('a leg with %d of %d parts: only a whole single mesh can be cut' % (len(ls), nlegs))
+            cur = Piece(ls[0], ls[0]['tri'], None, 'leg'); out = []
+            names = ['hip', 'knee', 'ank'][:nlegs]
+            for k, y in enumerate(sorted(cuts, reverse=True)):
+                lo_pc, hi_pc = split_piece(cur, 1, y, (names[k + 1] + L, names[k] + L))
+                out.append(hi_pc); cur = lo_pc
+            cur.bone = names[nlegs - 1] + L; out.append(cur)
+            for pc in out: pieces.append(pc)
+            leg_chain[L] = out
+        else:
+            names = ['hip', 'knee', 'ank'][:nlegs]
+            leg_chain[L] = [add(p, names[k] + L, 'leg') for k, p in enumerate(ls[:nlegs])]
+        print('  %s leg: %s' % (L, [(pc.bone, round(float(pc.lo()[1]), 3), round(float(pc.hi()[1]), 3)) for pc in leg_chain[L]]))
+    pieces = [pc for pc in pieces if len(pc.tris)]
+
+    # --- the parts slide together so they touch. Boots stay; everything above comes down.
+    for L in 'LR':                                             # each part sits on the one below, and everything above comes down with it
+        ch = leg_chain[L]
+        for k in range(len(ch) - 2, -1, -1):
+            gap = ch[k].lo()[1] - ch[k + 1].hi()[1]
+            if gap > -ov:
+                for q in ch[:k + 1]: q.shift[1] -= gap + ov
+    hip_top = {L: leg_chain[L][0].hi()[1] for L in 'LR'}
+    thigh_top = float(np.mean(list(hip_top.values())))
+    tr_lo = min(pc.lo()[1] for pc in pieces if pc.bone == 'torso')
+    d = tr_lo - (thigh_top - ov)
+    trunk_dy = -d if d > 0 else 0.0
+    for pc in pieces:
+        if pc.bone in ('torso', 'head') or pc.bone[:2] in ('sh', 'el', 'wr'): pc.shift[1] += trunk_dy
+    tr_hi = max(pc.hi()[1] for pc in pieces if pc.bone == 'torso')
+    for pc in pieces:
+        if pc.bone == 'head':
+            hd_lo = min(q.lo()[1] for q in pieces if q.bone == 'head')
+            dd = hd_lo - (tr_hi - ov)
+            if dd > 0: pc.shift[1] -= dd
+    heads = [pc for pc in pieces if pc.bone == 'head']          # a plume or crest on the head comes down onto it
+    if len(heads) > 1:
+        main = max(heads, key=lambda pc: float(np.prod(pc.hi() - pc.lo())))
+        for pc in heads:
+            if pc is not main and pc.lo()[1] > main.hi()[1] - ov: pc.shift[1] -= pc.lo()[1] - (main.hi()[1] - ov)
+    torso_pts = np.concatenate([pc.pts() for pc in pieces if pc.bone == 'torso'])
+    for sg, L in ((1, 'L'), (-1, 'R')):                        # arms: the sleeve slides in to the torso's side, the rest follow along x
+        ch = arm_chain[L]
+        ylo = min(pc.lo()[1] for pc in ch); yhi = max(pc.hi()[1] for pc in ch)
+        near = torso_pts[(torso_pts[:, 1] > ylo) & (torso_pts[:, 1] < yhi)]
+        side = np.percentile(sg * (near[:, 0] - cx), 98) if len(near) else 0.0
+        inner = sg * (ch[0].lo()[0] - cx) if sg > 0 else sg * (ch[0].hi()[0] - cx)
+        d = inner - (side - ov)
+        if d > 0: ch[0].shift[0] -= sg * d
+        for k in range(1, len(ch)):
+            prev = ch[k - 1]
+            edge = sg * (prev.hi()[0] - cx) if sg > 0 else sg * (prev.lo()[0] - cx)
+            mine = sg * (ch[k].lo()[0] - cx) if sg > 0 else sg * (ch[k].hi()[0] - cx)
+            gap = mine - edge
+            if gap > -ov:
+                for q in ch[k:]: q.shift[0] -= sg * (gap + ov)
+
+    # --- the joints, from where the parts ended up
+    J = {}
+    thighs = {L: leg_chain[L][0] for L in 'LR'}
+    for L in 'LR':
+        t = thighs[L]; c = t.ctr(); ch = leg_chain[L]
+        J['hip' + L] = np.array([c[0], t.hi()[1] - 0.01 * s9, c[2]])
+        J['knee' + L] = np.array([c[0], (ch[0].lo()[1] + ch[1].hi()[1]) / 2 if len(ch) > 1 else ch[0].lo()[1], c[2]])
+        if len(ch) > 2: J['ank' + L] = np.array([c[0], (ch[1].lo()[1] + ch[2].hi()[1]) / 2, c[2]])
+        else: J['ank' + L] = np.array([c[0], ch[-1].lo()[1] + 0.07 * s9, c[2]])
+    tp = np.concatenate([pc.pts() for pc in pieces if pc.bone == 'torso']); hp = max((pc for pc in pieces if pc.bone == 'head'), key=lambda pc: float(np.prod(pc.hi() - pc.lo()))).pts()   # the head itself, not its crest
+    J['hips'] = np.array([(J['hipL'][0] + J['hipR'][0]) / 2, (J['hipL'][1] + J['hipR'][1]) / 2 + 0.01 * s9, (J['hipL'][2] + J['hipR'][2]) / 2])
+    J['torso'] = np.array([(tp[:, 0].min() + tp[:, 0].max()) / 2, tp[:, 1].min() + 0.30 * np.ptp(tp[:, 1]), (tp[:, 2].min() + tp[:, 2].max()) / 2])
+    J['head'] = np.array([(hp[:, 0].min() + hp[:, 0].max()) / 2, (tp[:, 1].max() + hp[:, 1].min()) / 2, (hp[:, 2].min() + hp[:, 2].max()) / 2])
+    for sg, L in ((1, 'L'), (-1, 'R')):
+        ch = arm_chain[L]; slv = [q for q in ch if q.bone == 'sh' + L]; sl = slv[0]; c = sl.ctr()
+        inner = sl.lo()[0] if sg > 0 else sl.hi()[0]
+        J['sh' + L] = np.array([inner + sg * 0.15 * float(np.ptp(sl.pts()[:, 0])), c[1], c[2]])
+        el = [q for q in ch if q.bone == 'el' + L][0]; ce = el.ctr()
+        J['el' + L] = np.array([(slv[-1].hi()[0] + el.lo()[0]) / 2 if sg > 0 else (slv[-1].lo()[0] + el.hi()[0]) / 2, ce[1], ce[2]])
+        wr = [q for q in ch if q.bone == 'wr' + L]
+        if wr:
+            cw = wr[0].ctr(); J['wr' + L] = np.array([(el.hi()[0] + wr[0].lo()[0]) / 2 if sg > 0 else (el.lo()[0] + wr[0].hi()[0]) / 2, cw[1], cw[2]])
+        else:
+            e0 = el.lo()[0] if sg > 0 else el.hi()[0]; e1 = el.hi()[0] if sg > 0 else el.lo()[0]
+            J['wr' + L] = np.array([e0 + 0.85 * (e1 - e0), ce[1], ce[2]])
+
+    # --- the atlas: every part's picture in its own tile, its UVs moved into the tile
+    n = len(parts); cols = int(np.ceil(np.sqrt(n))); rows = int(np.ceil(n / cols)); T = args.tex // cols
+    atlas = Image.new('RGB', (cols * T, rows * T)); tile_of = {}
+    for i, p in enumerate(parts):
+        col, row = i % cols, i // cols; atlas.paste(p['img'].resize((T, T), Image.LANCZOS), (col * T, row * T)); tile_of[p['name']] = (col, row)
+    inset = 1.5 / T
+
+    # --- one vertex array from the pieces, one bone per vertex
+    pos, nor, uv, idx, bone, base = [], [], [], [], [], 0
+    for pc in pieces:
+        p = pc.part; I = p['idx'].reshape(-1, 3)[pc.tris]; used = np.unique(I.ravel()); remap = {int(v): i for i, v in enumerate(used)}
+        col, row = tile_of[p['name']]
+        u = np.clip(p['uv'][used], 0, 1)
+        uvt = np.stack([(col + inset + u[:, 0] * (1 - 2 * inset)) / cols, (row + inset + u[:, 1] * (1 - 2 * inset)) / rows], 1)
+        pos.append(p['pos'][used] + pc.shift); nor.append(p['nor'][used]); uv.append(uvt)
+        idx.append(np.vectorize(remap.get)(I).ravel() + base); bone += [BONES.index(pc.bone)] * len(used); base += len(used)
+        print('  %-14s %-10s -> %-6s %5d triangles' % (p['name'], pc.tag, pc.bone, len(pc.tris)))
+    pos = np.concatenate(pos); nor = np.concatenate(nor); uv = np.concatenate(uv); idx = np.concatenate(idx); bone = np.array(bone)
+    if len(pos) > 65535: sys.exit(f'{len(pos)} vertices: over the 65535 the 16-bit index can hold')
+
+    # --- the arms hang straight down: each arm is turned whole about its shoulder, then slid against the torso's side
+    for sg, L in ((1, 'L'), (-1, 'R')):
+        S = J['sh' + L].copy(); a = -np.pi / 2 * sg
+        sel = np.isin(bone, [BONES.index(x + L) for x in ('sh', 'el', 'wr')])
+        pos[sel] = rot_z(pos[sel], S, a)
+        nor[sel] = rot_z(nor[sel], np.zeros(3), a)
+        for x in ('el', 'wr'): J[x + L] = rot_z(J[x + L], S, a)
+        tor = bone == BONES.index('torso'); upper = bone == BONES.index('sh' + L)
+        ylo, yhi = pos[upper][:, 1].min(), pos[upper][:, 1].max()
+        near = tor & (pos[:, 1] > ylo) & (pos[:, 1] < yhi)
+        if near.any():
+            side = np.percentile(sg * (pos[near][:, 0] - cx), 98); inner = np.percentile(sg * (pos[upper][:, 0] - cx), 2)
+            dx = sg * (side - inner - ov)
+            pos[sel, 0] += dx
+            for x in ('sh', 'el', 'wr'): J[x + L] = J[x + L] + np.array([dx, 0, 0])
+            print('  %s arm hangs %.4f from the torso side' % (L, dx))
+
+    # --- centre on the hips, feet at y = 0, scale to the height
+    ymin = pos[:, 1].min(); sc = args.height / (pos[:, 1].max() - ymin)
+    centre = np.array([J['hips'][0], 0, J['hips'][2]])
+    X = lambda q: (np.asarray(q) - np.array([centre[0], ymin, centre[2]])) * sc
+    pos = X(pos); J = {b: X(q) for b, q in J.items()}
+    nor = nor / np.maximum(np.linalg.norm(nor, axis=1, keepdims=True), 1e-9)
+    headtop = float(pos[:, 1].max())
+    if not (J['shL'][0] > 0 > J['shR'][0]): print('warning: Left is not at +x here (shL x = %.3f)' % J['shL'][0])
+
+    si = np.zeros((len(pos), 4), np.int64); sw = np.zeros((len(pos), 4)); si[:, 0] = bone; sw[:, 0] = 1.0
+    pmin = pos.min(0); prange = np.maximum(pos.max(0) - pmin, 1e-6)
+    pq = np.round((pos - pmin) / prange * 65535).astype('<u2'); uq = np.round(np.clip(uv, 0, 1) * 65535).astype('<u2')
+    nq = np.round(nor * 127).astype('i1'); wq = np.round(sw * 255).astype(np.int32); wq[:, 0] += 255 - wq.sum(1)
+    iq = si.astype(np.uint8); wq = wq.astype(np.uint8); tq = idx.astype('<u2').reshape(-1, 3)
+    lens = [pq.nbytes, uq.nbytes, nq.nbytes, iq.nbytes, wq.nbytes, tq.nbytes]
+    raw = b''.join(a.tobytes() for a in (pq, uq, nq, iq, wq, tq))
+    def jpeg(im, q=86):
+        buf = io.BytesIO(); im.save(buf, 'JPEG', quality=q, optimize=True); return buf.getvalue()
+    meta = {'headTop': round(headtop, 4), 'nv': len(pos), 'nt': len(tq), 'pmin': [round(float(v), 6) for v in pmin],
+            'prange': [round(float(v), 6) for v in prange], 'joints': {b: [round(float(v), 4) for v in J[b]] for b in BONES},
+            'tilt': {'L': [0, 0, 0], 'R': [0, 0, 0]}, 'offset': 0, 'lens': lens,
+            'base': 'data:image/jpeg;base64,' + base64.b64encode(jpeg(atlas)).decode(),
+            'emissive': 'data:image/jpeg;base64,' + base64.b64encode(jpeg(Image.new('RGB', (8, 8), (0, 0, 0)), 80)).decode()}
+    out = {'meta': {args.name: meta}, 'bones': BONES, 'bin': base64.b64encode(raw).decode()}
+    os.makedirs(args.out, exist_ok=True)
+    path = os.path.join(args.out, args.name + '.js')
+    with open(path, 'w') as f:
+        f.write('// Generated by tools/convert_part_meshes.py from %s. Do not edit by hand.\nexport default ' % os.path.basename(args.glb))
+        f.write(json.dumps(out, separators=(',', ':')) + ';\n')
+    print('wrote %s: %d vertices, %d triangles, %d KB' % (path, len(pos), len(tq), os.path.getsize(path) // 1024))
+    print('joints:', {b: [round(float(v), 3) for v in J[b]] for b in BONES})
+
+
+if __name__ == '__main__':
+    main()
