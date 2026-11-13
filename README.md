@@ -36,6 +36,8 @@ python3 tools/convert_glb.py path/to/model.glb <name> --out data/characters
 
 Conventions: a skinned mesh with a Mixamo-style skeleton (Hips, Spine, Neck, Left/RightArm, ForeArm, Hand, UpLeg, Leg, Foot). Feet at y = 0, facing +Z, Left = +x. The arms are turned to hang straight down, and the height is set with `--height` (default 1.8 m).
 
+`tools/convert_parts.py` converts a different kind of .glb: a character made of separate parts (a T-pose, one mesh per part, no skeleton, thin connector rods between the parts). It removes the connector rods, cuts the parts where a rod sat, and binds every piece rigidly to one joint of the rig, so each piece moves on its own and never drags another. The Claymation (parts) character is made this way (`python3 tools/convert_parts.py parts.glb claymation_parts`).
+
 ## Creatures and props
 
 - **Built in code > Spider, Wolf, Boar, Mimic (Deepward):** the game's own creature builders and motion (`src/builders/deepward.js`). Play makes them move, pause makes them idle.
