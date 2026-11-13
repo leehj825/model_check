@@ -38,6 +38,13 @@ import claymationKnight from '../data/characters/claymation_knight.js';
 import claymationCultist from '../data/characters/claymation_cultist.js';
 import claymationGoblin from '../data/characters/claymation_goblin.js';
 import claymationBandit from '../data/characters/claymation_bandit.js';
+import weaponDagger from '../data/characters/weapon_dagger.js';
+import weaponBag from '../data/characters/weapon_bag.js';
+import weaponSword from '../data/characters/weapon_sword.js';
+import weaponShield from '../data/characters/weapon_shield.js';
+import weaponStaff from '../data/characters/weapon_staff.js';
+import weaponHammer from '../data/characters/weapon_hammer.js';
+import weaponAxe from '../data/characters/weapon_axe.js';
 import anims from '../data/anims.js';
 import animsDeepward from '../data/anims_deepward.js';
 
@@ -56,7 +63,7 @@ function useClips(name) {
   if (!CLIP_NAMES.includes(state.clip)) state.clip = CLIP_NAMES.includes('idle') ? 'idle' : CLIP_NAMES[0];
 }
 // The custom meshes: the Nexus crew, and the converted models (each in its own data file, from tools/convert_glb.py)
-const DATA = { ...Object.fromEntries(Object.keys(crew.meta).map(k => [k, crew])), yuna, kyle, player, ruen, ceo, enforcer, medieval_knight: knight, medieval_man: man, claymation, claymation_tripo: claymationTripo, claymation_parts: claymationParts, claymation_woman: claymationWoman, claymation_man: claymationMan, claymation_guard: claymationGuard, claymation_knight: claymationKnight, claymation_cultist: claymationCultist, claymation_goblin: claymationGoblin, claymation_bandit: claymationBandit };
+const DATA = { ...Object.fromEntries(Object.keys(crew.meta).map(k => [k, crew])), yuna, kyle, player, ruen, ceo, enforcer, medieval_knight: knight, medieval_man: man, claymation, claymation_tripo: claymationTripo, claymation_parts: claymationParts, claymation_woman: claymationWoman, claymation_man: claymationMan, claymation_guard: claymationGuard, claymation_knight: claymationKnight, claymation_cultist: claymationCultist, claymation_goblin: claymationGoblin, claymation_bandit: claymationBandit, weapon_dagger: weaponDagger, weapon_bag: weaponBag, weapon_sword: weaponSword, weapon_shield: weaponShield, weapon_staff: weaponStaff, weapon_hammer: weaponHammer, weapon_axe: weaponAxe };
 let KINDS = Object.keys(DATA);
 let uploads = 0;
 // Custom models kept in the code (data/characters): loaded when the page starts, and listed with the others
@@ -138,7 +145,7 @@ function saveBytes(data, filename) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-const NAMES = { ruen: 'Ruen', kyle: 'Kyle', yuna: 'Yuna', player: 'Jin', husk: 'Husk', brute: 'Husk Brute', loader: 'Loader Mech', enforcer: 'Enforcer', ceo: 'The CEO', medieval_knight: 'Medieval knight', medieval_man: 'Medieval man', claymation: 'Claymation character', claymation_tripo: 'Claymation (Tripo)', claymation_parts: 'Claymation (parts)', claymation_woman: 'Claymation woman', claymation_man: 'Claymation man', claymation_guard: 'Claymation guard', claymation_knight: 'Claymation knight', claymation_cultist: 'Claymation shadow cultist', claymation_goblin: 'Claymation goblin', claymation_bandit: 'Claymation bandit' };
+const NAMES = { ruen: 'Ruen', kyle: 'Kyle', yuna: 'Yuna', player: 'Jin', husk: 'Husk', brute: 'Husk Brute', loader: 'Loader Mech', enforcer: 'Enforcer', ceo: 'The CEO', medieval_knight: 'Medieval knight', medieval_man: 'Medieval man', claymation: 'Claymation character', claymation_tripo: 'Claymation (Tripo)', claymation_parts: 'Claymation (parts)', claymation_woman: 'Claymation woman', claymation_man: 'Claymation man', claymation_guard: 'Claymation guard', claymation_knight: 'Claymation knight', claymation_cultist: 'Claymation shadow cultist', claymation_goblin: 'Claymation goblin', claymation_bandit: 'Claymation bandit', weapon_dagger: 'Weapon: dagger', weapon_bag: 'Weapon: bag', weapon_sword: 'Weapon: sword', weapon_shield: 'Weapon: shield', weapon_staff: 'Weapon: staff', weapon_hammer: 'Weapon: hammer', weapon_axe: 'Weapon: axe' };
 // Custom-mesh sliders: one per body part. Parts with two sides apply to both (the torso, neck, head and chest have one).
 // linked: the length and the width move together (the hips: their overall width, with no length of their own).
 const MESH_PARTS = [
