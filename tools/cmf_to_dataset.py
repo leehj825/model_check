@@ -9,6 +9,7 @@ import numpy as np
 
 ap = argparse.ArgumentParser()
 ap.add_argument('cmf'); ap.add_argument('name'); ap.add_argument('--out', default='data/characters')
+ap.add_argument('--sink', type=float, default=0.0, help='lower the torso, head and arms by this many metres, so the tops of the thighs reach into the body')
 a = ap.parse_args()
 buf = open(a.cmf, 'rb').read()
 assert buf[:4] == b'CMF1', 'not a CMF file'
@@ -19,6 +20,12 @@ def stream(n, dt):
 pos, nor, uv = stream('position', '<f4'), stream('normal', '<f4'), stream('uv', '<f4')
 si, sw, idx = stream('skinIndex', 'u1'), stream('skinWeight', '<f4'), stream('index', '<u4')
 tex = {k: 'data:%s;base64,%s' % (v['mime'], base64.b64encode(bytes(B[v['offset']:v['offset'] + v['length']])).decode()) for k, v in H['textures'].items()}
+if a.sink:                                    # torso, head and arms move down together; hips and legs stay
+    up = [b for b in H['bones'] if b in ('torso', 'head') or b[:2] in ('sh', 'el', 'wr')]
+    sel = np.isin(si[:, 0], [H['bones'].index(b) for b in up])
+    pos = pos.copy(); pos[sel, 1] -= a.sink
+    for b in up: H['joints'][b][1] -= a.sink
+    H['headTop'] -= a.sink
 pmin = pos.min(0); prange = np.maximum(pos.max(0) - pmin, 1e-6)
 pq = np.round((pos - pmin) / prange * 65535).astype('<u2')
 uq = np.round(np.clip(uv, 0, 1) * 65535).astype('<u2')
