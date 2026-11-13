@@ -254,6 +254,7 @@ function applyMeshEdits() {
 // its length along +y. They ride on the wrist joints (so they follow the clips) and are held as the Claymation game holds them: the
 // right hand tilted so the blade stands up and a little forward, the left hand the mirror of it, a shield on the arm with its face out.
 const HAND_ITEMS = [['sword', 'Sword'], ['dagger', 'Dagger'], ['axe', 'Axe'], ['staff', 'Crystal staff'], ['hammer', 'Hammer'], ['shield', 'Shield'], ['bag', 'Bag']];
+const AXE_ROLL = 0;                           // how the axe's blade is turned about its handle: its head faces forward and hangs down
 const handCache = {};
 function handObject(key) {
   const name = 'weapon_' + key, char = handCache[key] || (handCache[key] = decode(DATA[name], name));
@@ -274,15 +275,19 @@ function attachHandItems() {
     const key = state.hands[side], joint = rig.j['wr' + side];
     if (!key || !joint) continue;
     const mesh = handObject(key), holder = new THREE.Group(), sg = side === 'R' ? 1 : -1;
-    if (key === 'shield') {                                     // strapped to the arm, its face outwards and its top up
-      mesh.rotation.set(0, sg * Math.PI / 2, 0); mesh.scale.setScalar(0.62 / 0.75);
-      holder.position.set(0.12 * sg, -0.12, 0.02);
+    // The model's side of the body: the right hand is at -x, the left at +x, so 'out' is -sg.
+    if (key === 'shield') {                                     // strapped to the outside of the arm, its face out and its top up
+      // its face out (along 'out') and its top towards the front (+z), not up towards the shoulder
+      const out = -sg;
+      mesh.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(0, out, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(out, 0, 0)));
+      mesh.scale.setScalar(0.62 / 0.75);
+      holder.position.set(-0.12 * sg, -0.12, 0.02);
     } else if (key === 'bag') {                                 // carried: it hangs from the fist
       holder.position.set(0, -0.2, 0);
     } else {
       holder.quaternion.set(0.7931, -0.1585 * sg, 0.1425 * sg, 0.5706);    // blade up and a little forward from the forearm
       holder.position.set(-0.003 * sg, -0.09, -0.002);
-      mesh.rotation.y = ['sword', 'dagger'].includes(key) ? Math.PI / 2 : key === 'axe' ? -Math.PI / 2 : 0;
+      mesh.rotation.y = ['sword', 'dagger'].includes(key) ? Math.PI / 2 : key === 'axe' ? AXE_ROLL : key === 'hammer' ? Math.PI / 2 : 0;
     }
     holder.add(mesh); joint.add(holder);
   }
