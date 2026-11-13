@@ -36,6 +36,8 @@ python3 tools/convert_glb.py path/to/model.glb <name> --out data/characters
 
 Conventions: a skinned mesh with a Mixamo-style skeleton (Hips, Spine, Neck, Left/RightArm, ForeArm, Hand, UpLeg, Leg, Foot). Feet at y = 0, facing +Z, Left = +x. The arms are turned to hang straight down, and the height is set with `--height` (default 1.8 m).
 
+`--rigid` gives hard skin weights: each vertex follows only its one strongest joint (the fingers go to the wrist), so every part (head, torso, upper arm, forearm, hand, thigh, shin, foot) bends on its own and never drags a neighbouring part. The Claymation character is converted this way (`python3 tools/convert_glb.py model.glb claymation --rigid`).
+
 ## Creatures and props
 
 - **Built in code > Spider, Wolf, Boar, Mimic (Deepward):** the game's own creature builders and motion (`src/builders/deepward.js`). Play makes them move, pause makes them idle.

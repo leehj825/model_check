@@ -25,6 +25,8 @@ import ruen from '../data/characters/ruen.js';
 import ceo from '../data/characters/ceo.js';
 import enforcer from '../data/characters/enforcer.js';
 import man from '../data/characters/medieval_man.js';
+// The Claymation character: the Tripo model (a Mixamo-style .glb) converted with tools/convert_glb.py --rigid, so each part bends on its own
+import claymation from '../data/characters/claymation.js';
 import anims from '../data/anims.js';
 import animsDeepward from '../data/anims_deepward.js';
 
@@ -43,7 +45,7 @@ function useClips(name) {
   if (!CLIP_NAMES.includes(state.clip)) state.clip = CLIP_NAMES.includes('idle') ? 'idle' : CLIP_NAMES[0];
 }
 // The custom meshes: the Nexus crew, and the converted models (each in its own data file, from tools/convert_glb.py)
-const DATA = { ...Object.fromEntries(Object.keys(crew.meta).map(k => [k, crew])), yuna, kyle, player, ruen, ceo, enforcer, medieval_knight: knight, medieval_man: man };
+const DATA = { ...Object.fromEntries(Object.keys(crew.meta).map(k => [k, crew])), claymation, yuna, kyle, player, ruen, ceo, enforcer, medieval_knight: knight, medieval_man: man };
 let KINDS = Object.keys(DATA);
 let uploads = 0;
 // Custom models kept in the code (data/characters): loaded when the page starts, and listed with the others
@@ -125,7 +127,7 @@ function saveBytes(data, filename) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-const NAMES = { ruen: 'Ruen', kyle: 'Kyle', yuna: 'Yuna', player: 'Jin', husk: 'Husk', brute: 'Husk Brute', loader: 'Loader Mech', enforcer: 'Enforcer', ceo: 'The CEO', medieval_knight: 'Medieval knight', medieval_man: 'Medieval man' };
+const NAMES = { claymation: 'Claymation', ruen: 'Ruen', kyle: 'Kyle', yuna: 'Yuna', player: 'Jin', husk: 'Husk', brute: 'Husk Brute', loader: 'Loader Mech', enforcer: 'Enforcer', ceo: 'The CEO', medieval_knight: 'Medieval knight', medieval_man: 'Medieval man' };
 // Custom-mesh sliders: one per body part. Parts with two sides apply to both (the torso, neck, head and chest have one).
 // linked: the length and the width move together (the hips: their overall width, with no length of their own).
 const MESH_PARTS = [
@@ -144,7 +146,7 @@ const MESH_PARTS = [
 ];
 const sides = id => (['torso', 'neck', 'head', 'chest'].includes(id) ? [id] : [id + 'L', id + 'R']);
 
-const state = { mode: 'mesh', kind: 'ruen', preset: 'default', prop: 'well', ship: 'merchant', shipParts: {}, shipSel: null, clip: 'idle', t: 0, playing: true, speed: 1, loop: true, bones: false, wire: false, edits: {}, figure: {} };
+const state = { mode: 'mesh', kind: 'claymation', preset: 'default', prop: 'well', ship: 'merchant', shipParts: {}, shipSel: null, clip: 'idle', t: 0, playing: true, speed: 1, loop: true, bones: false, wire: false, edits: {}, figure: {} };
 let rig = null, yaw = 0.5, pitch = 0.2, dist = 4.2;
 const target = new THREE.Vector3(0, 0.9, 0);
 
