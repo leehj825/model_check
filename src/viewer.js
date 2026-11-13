@@ -64,7 +64,7 @@ function useClips(name) {
 }
 // The custom meshes: the Nexus crew, and the converted models (each in its own data file, from tools/convert_glb.py)
 const DATA = { ...Object.fromEntries(Object.keys(crew.meta).map(k => [k, crew])), yuna, kyle, player, ruen, ceo, enforcer, medieval_knight: knight, medieval_man: man, claymation, claymation_tripo: claymationTripo, claymation_parts: claymationParts, claymation_woman: claymationWoman, claymation_man: claymationMan, claymation_guard: claymationGuard, claymation_knight: claymationKnight, claymation_cultist: claymationCultist, claymation_goblin: claymationGoblin, claymation_bandit: claymationBandit, weapon_dagger: weaponDagger, weapon_bag: weaponBag, weapon_sword: weaponSword, weapon_shield: weaponShield, weapon_staff: weaponStaff, weapon_hammer: weaponHammer, weapon_axe: weaponAxe };
-let KINDS = Object.keys(DATA);
+let KINDS = Object.keys(DATA).filter(k => !k.startsWith('weapon_'));      // the weapons are in DATA for the hand items, not in the model list
 let uploads = 0;
 // Custom models kept in the code (data/characters): loaded when the page starts, and listed with the others
 const BUILT_IN_CMF = ['rogue_cape.cmf'];
