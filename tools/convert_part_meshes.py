@@ -364,11 +364,14 @@ def main():
             hd_lo = min(q.lo()[1] for q in pieces if q.bone == 'head')
             dd = hd_lo - (tr_hi - 0.008 * size)
             if dd > 0: pc.shift[1] -= dd
+    crest = set()                                               # pieces on top of the head (a plume): they do not count towards the height
     heads = [pc for pc in pieces if pc.bone == 'head']          # a plume or crest on the head comes down onto it
     if len(heads) > 1:
         main = max(heads, key=lambda pc: float(np.prod(pc.hi() - pc.lo())))
         for pc in heads:
-            if pc is not main and pc.lo()[1] > main.hi()[1] - ov: pc.shift[1] -= pc.lo()[1] - (main.hi()[1] - ov)
+            if pc is main: continue
+            crest.add(id(pc))
+            if pc.lo()[1] > main.hi()[1] - ov: pc.shift[1] -= pc.lo()[1] - (main.hi()[1] - ov)
     for L in 'LR':                                             # the arm's parts line up on the sleeve's centre, so the arm is straight
         ch = arm_chain[L]; c0 = ch[0].ctr()
         for q in ch[1:]:
@@ -424,16 +427,16 @@ def main():
     inset = 1.5 / T
 
     # --- one vertex array from the pieces, one bone per vertex
-    pos, nor, uv, idx, bone, base = [], [], [], [], [], 0
+    pos, nor, uv, idx, bone, base, crest_v = [], [], [], [], [], 0, []
     for pc in pieces:
         p = pc.part; I = p['idx'].reshape(-1, 3)[pc.tris]; used = np.unique(I.ravel()); remap = {int(v): i for i, v in enumerate(used)}
         col, row = tile_of[p['name']]
         u = np.clip(p['uv'][used], 0, 1)
         uvt = np.stack([(col + inset + u[:, 0] * (1 - 2 * inset)) / cols, (row + inset + u[:, 1] * (1 - 2 * inset)) / rows], 1)
         pos.append(p['pos'][used] + pc.shift); nor.append(p['nor'][used]); uv.append(uvt)
-        idx.append(np.vectorize(remap.get)(I).ravel() + base); bone += [BONES.index(pc.bone)] * len(used); base += len(used)
+        idx.append(np.vectorize(remap.get)(I).ravel() + base); bone += [BONES.index(pc.bone)] * len(used); base += len(used); crest_v += [id(pc) in crest] * len(used)
         print('  %-14s %-10s -> %-6s %5d triangles' % (p['name'], pc.tag, pc.bone, len(pc.tris)))
-    pos = np.concatenate(pos); nor = np.concatenate(nor); uv = np.concatenate(uv); idx = np.concatenate(idx); bone = np.array(bone)
+    pos = np.concatenate(pos); nor = np.concatenate(nor); uv = np.concatenate(uv); idx = np.concatenate(idx); bone = np.array(bone); crest_v = np.array(crest_v, bool)
     if len(pos) > 65535: sys.exit(f'{len(pos)} vertices: over the 65535 the 16-bit index can hold')
 
     # --- the arms hang straight down: each arm is turned whole about its shoulder, then slid against the torso's side
@@ -462,7 +465,7 @@ def main():
             for x in ('sh', 'el', 'wr'): J[x + L] = J[x + L] + np.array([0, dy, 0])
 
     # --- centre on the hips, feet at y = 0, scale to the height
-    ymin = pos[:, 1].min(); sc = args.height / (pos[:, 1].max() - ymin)
+    ymin = pos[:, 1].min(); sc = args.height / (pos[~crest_v][:, 1].max() - ymin)      # the plume stands above the height
     centre = np.array([J['hips'][0], 0, J['hips'][2]])
     X = lambda q: (np.asarray(q) - np.array([centre[0], ymin, centre[2]])) * sc
     pos = X(pos); J = {b: X(q) for b, q in J.items()}
