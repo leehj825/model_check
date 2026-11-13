@@ -277,7 +277,10 @@ function attachHandItems() {
     const mesh = handObject(key), holder = new THREE.Group(), sg = side === 'R' ? 1 : -1;
     // The model's side of the body: the right hand is at -x, the left at +x, so 'out' is -sg.
     if (key === 'shield') {                                     // strapped to the outside of the arm, its face out and its top up
-      mesh.rotation.set(0, -sg * Math.PI / 2, 0); mesh.scale.setScalar(0.62 / 0.75);
+      // its face out (along 'out') and its top towards the front (+z), not up towards the shoulder
+      const out = -sg;
+      mesh.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(0, out, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(out, 0, 0)));
+      mesh.scale.setScalar(0.62 / 0.75);
       holder.position.set(-0.12 * sg, -0.12, 0.02);
     } else if (key === 'bag') {                                 // carried: it hangs from the fist
       holder.position.set(0, -0.2, 0);
