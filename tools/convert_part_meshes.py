@@ -96,6 +96,59 @@ def rod_triangles(P, I, s, thin=0.024, step=0.002, minlen=0.012):
     return out
 
 
+def cap_holes(p):
+    """Closes the holes the rods leave. A rod entered its part through a hole in a face; once the rod is gone the hole shows the inside
+    of the part. Every new open loop (an edge used by one kept triangle that was not open before) is closed with a fan of triangles whose
+    colour is taken from the lightest neighbouring triangle corner (the rod is black, the part is not)."""
+    I = p['idx'].reshape(-1, 3); W, nw = _welded(p['pos']); WI = W[I]
+    def boundary(tris):
+        cnt = {}
+        for t in tris:
+            for k in range(3):
+                a, b = WI[t][k], WI[t][(k + 1) % 3]
+                cnt.setdefault((min(a, b), max(a, b)), []).append((int(a), int(b), int(t), k))
+        return {e: v[0] for e, v in cnt.items() if len(v) == 1}
+    before = boundary(range(len(I))); after = boundary(p['tri'])
+    new = {e: v for e, v in after.items() if e not in before}
+    if not new: return 0
+    nxt = {}                                                    # directed boundary edges a -> b of the kept triangles
+    for (a, b, t, k) in new.values(): nxt.setdefault(a, []).append((b, t, k))
+    img = np.asarray(p['img'].resize((256, 256)).convert('L'), float)
+    luma = lambda uv: img[min(255, int(np.clip(uv[1], 0, 1) * 255)), min(255, int(np.clip(uv[0], 0, 1) * 255))]
+    corners = {}                                                # welded id -> the corners (vertex index) of kept triangles
+    for t in p['tri']:
+        for k in range(3): corners.setdefault(int(WI[t][k]), []).append(int(I[t][k]))
+    pos, nor, uv, idx = [p['pos']], [p['nor']], [p['uv']], []
+    base = len(p['pos']); made = 0; seen = set()
+    for a0 in list(nxt):
+        for (b0, t0, k0) in nxt[a0]:
+            if (a0, b0) in seen: continue
+            loop = [a0]; cur = b0; seen.add((a0, b0)); ok = True
+            while cur != a0 and len(loop) < 5000:
+                loop.append(cur)
+                step = [e for e in nxt.get(cur, []) if (cur, e[0]) not in seen]
+                if not step: ok = False; break
+                seen.add((cur, step[0][0])); cur = step[0][0]
+            if not ok or len(loop) < 3: continue
+            vs = []
+            for w in loop:
+                best = max(corners[w], key=lambda i: luma(p['uv'][i])); vs.append(best)
+            c_pos = p['pos'][vs].mean(0); c_nor = p['nor'][vs].mean(0); c_nor /= max(np.linalg.norm(c_nor), 1e-9)
+            c_uv = p['uv'][vs].mean(0)
+            n0 = base; pos.append(c_pos[None]); nor.append(c_nor[None]); uv.append(c_uv[None]); base += 1
+            ring = list(range(base, base + len(vs)))
+            pos.append(p['pos'][vs]); nor.append(p['nor'][vs]); uv.append(p['uv'][vs]); base += len(vs)
+            for i in range(len(vs)):                           # a loop follows the kept triangles' direction a -> b, the cap runs b -> a
+                idx += [ring[(i + 1) % len(vs)], ring[i], n0]
+            made += len(vs)
+    if not made: return 0
+    n_old = len(I)
+    p['pos'] = np.concatenate(pos); p['nor'] = np.concatenate(nor); p['uv'] = np.concatenate(uv)
+    p['idx'] = np.concatenate([p['idx'], np.array(idx, int)]); p['rod'] = np.concatenate([p['rod'], np.zeros(made, bool)])
+    p['tri'] = np.concatenate([p['tri'], np.arange(n_old, n_old + made)])
+    return made
+
+
 # ------------------------------------------------------------------------------------------------------------------- helpers
 # Claymation (parts), as a share of its height 1.76: legs (floor to the tops of the thighs), trunk, head, arm (shoulder to the hand's end,
 # hanging), and how far the arm's top is below the trunk's top
@@ -153,6 +206,7 @@ def main():
     ap.add_argument('--height', type=float, default=1.76, help='the height of Claymation (parts)')
     ap.add_argument('--no-match', action='store_true', help='keep the file\'s own proportions instead of Claymation (parts)\'s')
     ap.add_argument('--keep-wires', action='store_true')
+    ap.add_argument('--rod-width', type=float, default=0.03, help='how wide the connector rods are, for a model 0.9 tall (a thicker rod leaves stubs if this is too small)')
     ap.add_argument('--overlap', type=float, default=0.002, help='how far touching parts overlap, for a model 0.9 tall')
     args = ap.parse_args()
 
@@ -161,11 +215,23 @@ def main():
     ov = args.overlap * s9
     # --- the rods
     for p in parts:
-        p['rod'] = np.zeros(len(p['idx']) // 3, bool) if args.keep_wires else rod_triangles(p['pos'], p['idx'], s9)
+        p['rod'] = np.zeros(len(p['idx']) // 3, bool) if args.keep_wires else rod_triangles(p['pos'], p['idx'], s9, thin=args.rod_width)
         if len(p['idx']) // 3 < 60: p['rod'][:] = True            # a part this small is a connector between two parts
         p['tri'] = np.nonzero(~p['rod'])[0]
+        if len(p['tri']):                                          # loose scraps of rod (an end cap left over) go too
+            W, nw = _welded(p['pos']); WI = W[p['idx'].reshape(-1, 3)]
+            for c in _clusters(WI, nw, ~p['rod']):
+                if len(c) < 12: p['rod'][c] = True
+            p['tri'] = np.nonzero(~p['rod'])[0]
         P = p['pos'][p['idx'].reshape(-1, 3)[p['tri']].ravel()] if len(p['tri']) else p['pos']
         p['lo'], p['hi'] = P.min(0), P.max(0); p['c'] = (p['lo'] + p['hi']) / 2
+    if not args.keep_wires:
+        for p in parts:
+            if len(p['tri']) and p['rod'].any(): p['capped'] = cap_holes(p)
+    for p in parts:
+        if len(p['tri']):
+            P = p['pos'][p['idx'].reshape(-1, 3)[p['tri']].ravel()]; p['lo'], p['hi'] = P.min(0), P.max(0); p['c'] = (p['lo'] + p['hi']) / 2
+    print('holes closed with', {p['name']: p['capped'] for p in parts if p.get('capped')}, 'cap triangles')
     gone = [p for p in parts if len(p['tri']) == 0]
     parts = [p for p in parts if len(p['tri']) > 0]
     print('rod triangles removed:', {p['name']: int(p['rod'].sum()) for p in parts + gone if p['rod'].any()}, '| parts that were only a rod:', [p['name'] for p in gone])
@@ -260,9 +326,25 @@ def main():
             names = ['hip', 'knee', 'ank'][:nlegs]
             leg_chain[L] = [add(p, names[k] + L, 'leg') for k, p in enumerate(ls[:nlegs])]
         print('  %s leg: %s' % (L, [(pc.bone, round(float(pc.lo()[1]), 3), round(float(pc.hi()[1]), 3)) for pc in leg_chain[L]]))
+    for L in 'LR':                                             # a lower leg that is shin and boot in one mesh: cut it where the rod left a gap
+        ch = leg_chain[L]
+        if len(ch) == 2:
+            low = ch[1]; ys = np.unique(np.round(low.pts()[:, 1], 5)); d = np.diff(ys)
+            k = int(np.argmax(d[2:-2])) + 2 if len(d) > 5 else None
+            if k is not None and d[k] > 0.004 * s9:
+                at = float((ys[k] + ys[k + 1]) / 2); pieces.remove(low)
+                below, above = split_piece(low, 1, at, ('ank' + L, 'knee' + L))
+                above.tag, below.tag, above.bone, below.bone = 'shin', 'boot', 'knee' + L, 'ank' + L
+                pieces += [above, below]; leg_chain[L] = [ch[0], above, below]
+                print('  %s leg: shin and boot cut at y = %.3f' % (L, at))
     pieces = [pc for pc in pieces if len(pc.tris)]
 
     # --- the parts slide together so they touch. Boots stay; everything above comes down.
+    for L in 'LR':                                             # the leg's parts line up on the thigh's centre (a boot keeps its toe forward)
+        ch = leg_chain[L]; c0 = ch[0].ctr()
+        for k, q in enumerate(ch[1:], 1):
+            c = q.ctr(); q.shift[0] += c0[0] - c[0]
+            if k == 1: q.shift[2] += c0[2] - c[2]
     for L in 'LR':                                             # each part sits on the one below, and everything above comes down with it
         ch = leg_chain[L]
         for k in range(len(ch) - 2, -1, -1):
@@ -287,6 +369,10 @@ def main():
         main = max(heads, key=lambda pc: float(np.prod(pc.hi() - pc.lo())))
         for pc in heads:
             if pc is not main and pc.lo()[1] > main.hi()[1] - ov: pc.shift[1] -= pc.lo()[1] - (main.hi()[1] - ov)
+    for L in 'LR':                                             # the arm's parts line up on the sleeve's centre, so the arm is straight
+        ch = arm_chain[L]; c0 = ch[0].ctr()
+        for q in ch[1:]:
+            c = q.ctr(); q.shift[1] += c0[1] - c[1]; q.shift[2] += c0[2] - c[2]
     torso_pts = np.concatenate([pc.pts() for pc in pieces if pc.bone == 'torso'])
     for sg, L in ((1, 'L'), (-1, 'R')):                        # arms: the sleeve slides in to the torso's side, the rest follow along x
         ch = arm_chain[L]
