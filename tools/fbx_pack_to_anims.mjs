@@ -23,9 +23,20 @@ const DOWN = new THREE.Vector3(0, -1, 0);
 const RIG = { hips: null, spine: 'hips', head: 'spine', shoulderL: 'spine', shoulderR: 'spine', elbowL: 'shoulderL', elbowR: 'shoulderR', handL: 'elbowL', handR: 'elbowR', hipL: 'hips', hipR: 'hips', kneeL: 'hipL', kneeR: 'hipR' };
 const r3 = (v) => +v.toFixed(3);
 
+// Some Mixamo exports carry one stray byte after the footer, and three's FBXLoader then reads the footer as more nodes and throws
+// ("Unknown property type"). Trimming the trailing bytes one by one until it parses is enough.
+function parseFbx(buf) {
+  let err;
+  for (let trim = 0; trim <= 16; trim++) {
+    const b = trim ? buf.subarray(0, buf.length - trim) : buf;
+    try { return new FBXLoader().parse(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength), ''); } catch (e) { err = e; }
+  }
+  throw err;
+}
+
 function convert(file) {
   const buf = fs.readFileSync(file);
-  const g = new FBXLoader().parse(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength), '');
+  const g = parseFbx(buf);
   const B = (n) => g.getObjectByName('mixamorig' + n);
   g.updateMatrixWorld(true);
   const wq = (o) => o.getWorldQuaternion(new THREE.Quaternion());

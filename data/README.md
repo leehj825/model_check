@@ -9,4 +9,4 @@
 
 - `characters/claymation.js`: the Claymation character, converted from a rigged Mixamo-style `.glb` (`tools/convert_glb.py`, default height 1.8 m). Listed in the viewer as "Claymation character".
 
-- `anims_guns.js`: 84 gun clips from three Mixamo packs (Pistol / Handgun Locomotion, Shooter, Pro Rifle), converted by `tools/fbx_pack_to_anims.mjs` with the map in `tools/gun_clips.json`. Same format as `anims.js`, plus `root` (how far the hips travel). Names start with `pistol`, `rifle` or `pro`. The viewer merges them into the Nexus clip set. See `docs/GUN_ANIMATIONS.md`.
+- `anims_guns.js`: 93 gun clips from four Mixamo packs (Pistol / Handgun Locomotion, Shooter, Pro Rifle, Basic Shooter), converted by `tools/fbx_pack_to_anims.mjs` with the map in `tools/gun_clips.json`. Same format as `anims.js`, plus `root` (how far the hips travel). Names start with `pistol`, `rifle` or `pro`. The viewer merges them into the Nexus clip set. See `docs/GUN_ANIMATIONS.md`.

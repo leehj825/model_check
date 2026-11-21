@@ -509,5 +509,59 @@
   "loop": false,
   "hit": 0,
   "inPlace": false
+ },
+ {
+  "file": "basic/reloading.fbx",
+  "name": "rifleReload",
+  "loop": false,
+  "hit": 0
+ },
+ {
+  "file": "basic/toss grenade.fbx",
+  "name": "rifleGrenade",
+  "loop": false,
+  "hit": 1.88
+ },
+ {
+  "file": "basic/hit reaction.fbx",
+  "name": "rifleHit",
+  "loop": false,
+  "hit": 0
+ },
+ {
+  "file": "basic/rifle jump.fbx",
+  "name": "rifleJump",
+  "loop": false,
+  "hit": 0
+ },
+ {
+  "file": "basic/turn left.fbx",
+  "name": "rifleTurnL",
+  "loop": false,
+  "hit": 0
+ },
+ {
+  "file": "basic/turning right 45 degrees.fbx",
+  "name": "rifleTurnR45",
+  "loop": false,
+  "hit": 0
+ },
+ {
+  "file": "basic/strafe left.fbx",
+  "name": "rifleStrafeWalkL",
+  "loop": "auto",
+  "hit": 0
+ },
+ {
+  "file": "basic/strafe right.fbx",
+  "name": "rifleStrafeWalkR",
+  "loop": "auto",
+  "hit": 0
+ },
+ {
+  "file": "basic/firing rifle.fbx",
+  "name": "rifleFireShort",
+  "loop": "auto",
+  "hit": "auto"
  }
 ]
