@@ -1,0 +1,513 @@
+[
+ {
+  "file": "pistol/pistol idle.fbx",
+  "name": "pistolIdle",
+  "loop": "auto",
+  "hit": 0
+ },
+ {
+  "file": "pistol/pistol walk.fbx",
+  "name": "pistolWalk",
+  "loop": "auto",
+  "hit": 0
+ },
+ {
+  "file": "pistol/pistol run.fbx",
+  "name": "pistolRun",
+  "loop": "auto",
+  "hit": 0
+ },
+ {
+  "file": "pistol/pistol walk backward.fbx",
+  "name": "pistolWalkB",
+  "loop": "auto",
+  "hit": 0
+ },
+ {
+  "file": "pistol/pistol run backward.fbx",
+  "name": "pistolRunB",
+  "loop": "auto",
+  "hit": 0
+ },
+ {
+  "file": "pistol/pistol strafe.fbx",
+  "name": "pistolStrafeL",
+  "loop": "auto",
+  "hit": 0
+ },
+ {
+  "file": "pistol/pistol strafe (2).fbx",
+  "name": "pistolStrafeR",
+  "loop": "auto",
+  "hit": 0
+ },
+ {
+  "file": "pistol/pistol walk arc.fbx",
+  "name": "pistolWalkArcR",
+  "loop": "auto",
+  "hit": 0
+ },
+ {
+  "file": "pistol/pistol walk arc (2).fbx",
+  "name": "pistolWalkArcL",
+  "loop": "auto",
+  "hit": 0
+ },
+ {
+  "file": "pistol/pistol run arc.fbx",
+  "name": "pistolRunArcR",
+  "loop": "auto",
+  "hit": 0
+ },
+ {
+  "file": "pistol/pistol run arc (2).fbx",
+  "name": "pistolRunArcL",
+  "loop": "auto",
+  "hit": 0
+ },
+ {
+  "file": "pistol/pistol walk backward arc.fbx",
+  "name": "pistolWalkBArcR",
+  "loop": "auto",
+  "hit": 0
+ },
+ {
+  "file": "pistol/pistol walk backward arc (2).fbx",
+  "name": "pistolWalkBArcL",
+  "loop": "auto",
+  "hit": 0
+ },
+ {
+  "file": "pistol/pistol run backward arc.fbx",
+  "name": "pistolRunBArcR",
+  "loop": "auto",
+  "hit": 0
+ },
+ {
+  "file": "pistol/pistol run backward arc (2).fbx",
+  "name": "pistolRunBArcL",
+  "loop": "auto",
+  "hit": 0
+ },
+ {
+  "file": "pistol/pistol jump.fbx",
+  "name": "pistolJump",
+  "loop": false,
+  "hit": 0
+ },
+ {
+  "file": "pistol/pistol jump (2).fbx",
+  "name": "pistolJumpRun",
+  "loop": false,
+  "hit": 0
+ },
+ {
+  "file": "pistol/pistol stand to kneel.fbx",
+  "name": "pistolStandToKneel",
+  "loop": false,
+  "hit": 0
+ },
+ {
+  "file": "pistol/pistol kneeling idle.fbx",
+  "name": "pistolKneelIdle",
+  "loop": "auto",
+  "hit": 0
+ },
+ {
+  "file": "pistol/pistol kneel to stand.fbx",
+  "name": "pistolKneelToStand",
+  "loop": false,
+  "hit": 0
+ },
+ {
+  "file": "shooter/rifle aiming idle.fbx",
+  "name": "rifleAimIdle",
+  "loop": "auto",
+  "hit": 0
+ },
+ {
+  "file": "shooter/rifle run.fbx",
+  "name": "rifleRun",
+  "loop": "auto",
+  "hit": 0
+ },
+ {
+  "file": "shooter/walking.fbx",
+  "name": "rifleWalk",
+  "loop": "auto",
+  "hit": 0
+ },
+ {
+  "file": "shooter/walking backwards.fbx",
+  "name": "rifleWalkB",
+  "loop": "auto",
+  "hit": 0
+ },
+ {
+  "file": "shooter/run backwards.fbx",
+  "name": "rifleRunB",
+  "loop": "auto",
+  "hit": 0
+ },
+ {
+  "file": "shooter/strafe.fbx",
+  "name": "rifleStrafeR",
+  "loop": "auto",
+  "hit": 0
+ },
+ {
+  "file": "shooter/strafe (2).fbx",
+  "name": "rifleStrafeL",
+  "loop": "auto",
+  "hit": 0
+ },
+ {
+  "file": "shooter/start walking.fbx",
+  "name": "rifleStartWalk",
+  "loop": false,
+  "hit": 0
+ },
+ {
+  "file": "shooter/stop walking.fbx",
+  "name": "rifleStopWalk",
+  "loop": false,
+  "hit": 0
+ },
+ {
+  "file": "shooter/start walking backwards.fbx",
+  "name": "rifleStartWalkB",
+  "loop": false,
+  "hit": 0
+ },
+ {
+  "file": "shooter/walk backwards stop.fbx",
+  "name": "rifleStopWalkB",
+  "loop": false,
+  "hit": 0
+ },
+ {
+  "file": "shooter/firing rifle.fbx",
+  "name": "rifleFire",
+  "loop": "auto",
+  "hit": "auto"
+ },
+ {
+  "file": "shooter/jump forward.fbx",
+  "name": "rifleJumpF",
+  "loop": false,
+  "hit": 0
+ },
+ {
+  "file": "shooter/jump backward.fbx",
+  "name": "rifleJumpB",
+  "loop": false,
+  "hit": 0
+ },
+ {
+  "file": "shooter/walking to dying.fbx",
+  "name": "rifleWalkDie",
+  "loop": false,
+  "hit": 0,
+  "inPlace": false
+ },
+ {
+  "file": "prorifle/walk forward.fbx",
+  "name": "proWalkF",
+  "loop": true,
+  "hit": 0
+ },
+ {
+  "file": "prorifle/run forward.fbx",
+  "name": "proRunF",
+  "loop": true,
+  "hit": 0
+ },
+ {
+  "file": "prorifle/sprint forward.fbx",
+  "name": "proSprintF",
+  "loop": true,
+  "hit": 0
+ },
+ {
+  "file": "prorifle/walk crouching forward.fbx",
+  "name": "proCrouchWalkF",
+  "loop": true,
+  "hit": 0
+ },
+ {
+  "file": "prorifle/walk forward left.fbx",
+  "name": "proWalkFL",
+  "loop": true,
+  "hit": 0
+ },
+ {
+  "file": "prorifle/run forward left.fbx",
+  "name": "proRunFL",
+  "loop": true,
+  "hit": 0
+ },
+ {
+  "file": "prorifle/sprint forward left.fbx",
+  "name": "proSprintFL",
+  "loop": true,
+  "hit": 0
+ },
+ {
+  "file": "prorifle/walk crouching forward left.fbx",
+  "name": "proCrouchWalkFL",
+  "loop": true,
+  "hit": 0
+ },
+ {
+  "file": "prorifle/walk forward right.fbx",
+  "name": "proWalkFR",
+  "loop": true,
+  "hit": 0
+ },
+ {
+  "file": "prorifle/run forward right.fbx",
+  "name": "proRunFR",
+  "loop": true,
+  "hit": 0
+ },
+ {
+  "file": "prorifle/sprint forward right.fbx",
+  "name": "proSprintFR",
+  "loop": true,
+  "hit": 0
+ },
+ {
+  "file": "prorifle/walk crouching forward right.fbx",
+  "name": "proCrouchWalkFR",
+  "loop": true,
+  "hit": 0
+ },
+ {
+  "file": "prorifle/walk left.fbx",
+  "name": "proWalkL",
+  "loop": true,
+  "hit": 0
+ },
+ {
+  "file": "prorifle/run left.fbx",
+  "name": "proRunL",
+  "loop": true,
+  "hit": 0
+ },
+ {
+  "file": "prorifle/sprint left.fbx",
+  "name": "proSprintL",
+  "loop": true,
+  "hit": 0
+ },
+ {
+  "file": "prorifle/walk crouching left.fbx",
+  "name": "proCrouchWalkL",
+  "loop": true,
+  "hit": 0
+ },
+ {
+  "file": "prorifle/walk right.fbx",
+  "name": "proWalkR",
+  "loop": true,
+  "hit": 0
+ },
+ {
+  "file": "prorifle/run right.fbx",
+  "name": "proRunR",
+  "loop": true,
+  "hit": 0
+ },
+ {
+  "file": "prorifle/sprint right.fbx",
+  "name": "proSprintR",
+  "loop": true,
+  "hit": 0
+ },
+ {
+  "file": "prorifle/walk crouching right.fbx",
+  "name": "proCrouchWalkR",
+  "loop": true,
+  "hit": 0
+ },
+ {
+  "file": "prorifle/walk backward.fbx",
+  "name": "proWalkB",
+  "loop": true,
+  "hit": 0
+ },
+ {
+  "file": "prorifle/run backward.fbx",
+  "name": "proRunB",
+  "loop": true,
+  "hit": 0
+ },
+ {
+  "file": "prorifle/sprint backward.fbx",
+  "name": "proSprintB",
+  "loop": true,
+  "hit": 0
+ },
+ {
+  "file": "prorifle/walk crouching backward.fbx",
+  "name": "proCrouchWalkB",
+  "loop": true,
+  "hit": 0
+ },
+ {
+  "file": "prorifle/walk backward left.fbx",
+  "name": "proWalkBL",
+  "loop": true,
+  "hit": 0
+ },
+ {
+  "file": "prorifle/run backward left.fbx",
+  "name": "proRunBL",
+  "loop": true,
+  "hit": 0
+ },
+ {
+  "file": "prorifle/sprint backward left.fbx",
+  "name": "proSprintBL",
+  "loop": true,
+  "hit": 0
+ },
+ {
+  "file": "prorifle/walk crouching backward left.fbx",
+  "name": "proCrouchWalkBL",
+  "loop": true,
+  "hit": 0
+ },
+ {
+  "file": "prorifle/walk backward right.fbx",
+  "name": "proWalkBR",
+  "loop": true,
+  "hit": 0
+ },
+ {
+  "file": "prorifle/run backward right.fbx",
+  "name": "proRunBR",
+  "loop": true,
+  "hit": 0
+ },
+ {
+  "file": "prorifle/sprint backward right.fbx",
+  "name": "proSprintBR",
+  "loop": true,
+  "hit": 0
+ },
+ {
+  "file": "prorifle/walk crouching backward right.fbx",
+  "name": "proCrouchWalkBR",
+  "loop": true,
+  "hit": 0
+ },
+ {
+  "file": "prorifle/idle.fbx",
+  "name": "proIdle",
+  "loop": "auto",
+  "hit": 0
+ },
+ {
+  "file": "prorifle/idle aiming.fbx",
+  "name": "proIdleAim",
+  "loop": "auto",
+  "hit": 0
+ },
+ {
+  "file": "prorifle/idle crouching.fbx",
+  "name": "proIdleCrouch",
+  "loop": "auto",
+  "hit": 0
+ },
+ {
+  "file": "prorifle/idle crouching aiming.fbx",
+  "name": "proIdleCrouchAim",
+  "loop": "auto",
+  "hit": 0
+ },
+ {
+  "file": "prorifle/turn 90 left.fbx",
+  "name": "proTurnL90",
+  "loop": false,
+  "hit": 0
+ },
+ {
+  "file": "prorifle/turn 90 right.fbx",
+  "name": "proTurnR90",
+  "loop": false,
+  "hit": 0
+ },
+ {
+  "file": "prorifle/crouching turn 90 left.fbx",
+  "name": "proCrouchTurnL90",
+  "loop": false,
+  "hit": 0
+ },
+ {
+  "file": "prorifle/crouching turn 90 right.fbx",
+  "name": "proCrouchTurnR90",
+  "loop": false,
+  "hit": 0
+ },
+ {
+  "file": "prorifle/jump up.fbx",
+  "name": "proJumpUp",
+  "loop": false,
+  "hit": 0
+ },
+ {
+  "file": "prorifle/jump loop.fbx",
+  "name": "proJumpLoop",
+  "loop": "auto",
+  "hit": 0
+ },
+ {
+  "file": "prorifle/jump down.fbx",
+  "name": "proJumpDown",
+  "loop": false,
+  "hit": 0
+ },
+ {
+  "file": "prorifle/death from front headshot.fbx",
+  "name": "proDieFrontHead",
+  "loop": false,
+  "hit": 0,
+  "inPlace": false
+ },
+ {
+  "file": "prorifle/death from right.fbx",
+  "name": "proDieRight",
+  "loop": false,
+  "hit": 0,
+  "inPlace": false
+ },
+ {
+  "file": "prorifle/death crouching headshot front.fbx",
+  "name": "proDieCrouchFrontHead",
+  "loop": false,
+  "hit": 0,
+  "inPlace": false
+ },
+ {
+  "file": "prorifle/death from back headshot.fbx",
+  "name": "proDieBackHead",
+  "loop": false,
+  "hit": 0,
+  "inPlace": false
+ },
+ {
+  "file": "prorifle/death from the back.fbx",
+  "name": "proDieBack",
+  "loop": false,
+  "hit": 0,
+  "inPlace": false
+ },
+ {
+  "file": "prorifle/death from the front.fbx",
+  "name": "proDieFront",
+  "loop": false,
+  "hit": 0,
+  "inPlace": false
+ }
+]
