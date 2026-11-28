@@ -25,7 +25,7 @@ vendor/           three.js r128 (MIT, see LICENSE-three.txt), loaded as a global
 tools/convert_glb.py   .glb -> data/characters/<name>.js (Mode 1 converter; uses numpy and Pillow)
 data/nexus/       the Nexus crew models
 data/anims.js     the clips from Nexus (DW_ANIMS), copied from js/anims*.js
-data/anims_guns.js  84 gun clips from three Mixamo packs (pistol*, rifle*, pro*), see docs/GUN_ANIMATIONS.md
+data/anims_guns.js  93 gun clips from four Mixamo packs (pistol*, rifle*, pro*), see docs/GUN_ANIMATIONS.md
 tests/            node --test (npm test)
 ```
 

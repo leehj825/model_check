@@ -1,11 +1,12 @@
 # Gun animations
 
-84 Mixamo clips from three packs, retargeted to the 13-bone rig and stored in `data/anims_guns.js` (about 700 KB). The viewer lists them with the Nexus clips, in three new groups: **Pistol**, **Rifle** and **Pro rifle**.
+93 Mixamo clips from four packs, retargeted to the 13-bone rig and stored in `data/anims_guns.js` (about 700 KB). The viewer lists them with the Nexus clips, in three new groups: **Pistol**, **Rifle** and **Pro rifle**.
 
 | Pack | Prefix | Clips | What is in it |
 | --- | --- | --- | --- |
 | Pistol / Handgun Locomotion Pack | `pistol` | 20 | Two-hand pistol grip: idle, walk, run, backward, strafe left and right, walk and run arcs (turning while moving), two jumps, kneel down, kneeling idle, stand up |
 | Shooter Pack | `rifle` | 15 | Rifle aimed on the shoulder: aim idle, a firing clip, walk, run, backward, strafe left and right, start and stop walking, two jumps, a walking death |
+| Basic Shooter Pack | `rifle` | 9 new | A real **reload** (3.3 s), a **grenade throw** (3.2 s), a **hit reaction**, a rifle jump, two turns, walking-pace strafes and a short firing loop. Its other seven clips (rifle run, strafe, aim idle, walking and backwards) are identical to the Shooter Pack and were not added again |
 | Pro Rifle Pack | `pro` | 49 | Rifle at the ready: idle, aiming idle, crouching idle and aim, walk, run, sprint and crouch walk in all eight directions, 90 degree turns (standing and crouching), jump up / loop / down, six deaths |
 
 Names follow the Nexus style (`proRunFL` = pro pack, run, forward-left). Direction letters: `F` forward, `B` backward, `L` left, `R` right (left is `+x`, like the rig). Arcs and strafes in the first two packs were told apart by their travel, not by the file name (`pistol strafe` is a left strafe, `strafe` in the Shooter Pack is a right strafe).
@@ -17,9 +18,10 @@ npm i three                      # tools/ need the three package (not part of th
 node tools/fbx_pack_to_anims.mjs <folder with pistol/, shooter/, prorifle/> tools/gun_clips.json data/anims_guns.js
 ```
 
-`tools/gun_clips.json` maps each `.fbx` to a clip name, and says whether it loops. The converter uses the same retargeting as `tools/fbx_to_clip.mjs` (arms and legs matched by direction, hips, spine and head by orientation), with three differences:
+`tools/gun_clips.json` maps each `.fbx` (four folders: `pistol/`, `shooter/`, `prorifle/`, `basic/`) to a clip name, and says whether it loops. The converter uses the same retargeting as `tools/fbx_to_clip.mjs` (arms and legs matched by direction, hips, spine and head by orientation), with three differences:
 
 - The last frame is the real last frame. `fbx_to_clip.mjs` samples at exactly the clip length, where the mixer wraps to frame 0, so the last frame of a one-shot clip (a death, a jump) is the standing pose again.
+- Mixamo files with one stray byte after the footer (the Basic Shooter Pack's `reloading.fbx`) make three's FBXLoader throw `Unknown property type`; the converter retries with the trailing bytes trimmed.
 - Walks, runs, jumps, arcs and strafes are **in place**, like every clip in `anims.js` (the forward travel is taken out of `hipsZ`). The deaths keep their travel, because that is the body falling.
 - Each clip has an extra `root: [sideways, forward, turn]`: how far the hips really travelled over the clip, in metres (`+` = left / forward) and degrees (`+` = turning left). A game uses it to match playback speed to its own walking speed, and to tell a left strafe from a right one.
 
@@ -27,7 +29,7 @@ The `.fbx` files carry no mesh (animation only), so nothing else was needed from
 
 ## Review: which clips fit Smash Town's guns
 
-Smash Town has five guns (pistol, SMG, shotgun, rocket launcher, paintball gun) and a player that turns to face the camera while firing, so it needs a gun pose for idle, walking in every direction relative to where the body faces, sprinting, jumping and being knocked out. The packs have no **reload**, **equip** or **recoil** clip, so those must be done in code (a small kick on the spine and shoulders when a shot is fired, a short arm dip for reloading).
+Smash Town has five guns (pistol, SMG, shotgun, rocket launcher, paintball gun) and a player that turns to face the camera while firing, so it needs a gun pose for idle, walking in every direction relative to where the body faces, sprinting, jumping and being knocked out. The packs have no **equip** or **recoil** clip, so those are done in code (a small kick on the spine and shoulders when a shot is fired). The Basic Shooter Pack adds a rifle **reload** (`rifleReload`), a **grenade throw** (`rifleGrenade`, the hand lets go at 1.88 s, the `hit` field) and a **hit reaction** with a gun (`rifleHit`).
 
 **Best fit: the Pro Rifle pack, for the long guns.** It is the only pack with all eight directions in walk, run and sprint, and the poses are consistent between them (rifle at the ready). Its run clip travels at 4.2 m/s, close to the game's walk (4.5 m/s), and its sprint at 6.3 m/s (the game's sprint is 8.2 m/s, so play it 1.3 times faster). Use `proIdle` when the gun is down, `proIdleAim` or `rifleFire` when it is up.
 
@@ -49,7 +51,7 @@ Things to know before using them:
 
 The tables below list every clip. *Speed* is the natural travel speed of looping clips; *Pose* is how the hands sit (aim = hands high in front, ready = mid, low = carried low, crouched, falling).
 
-## Recommended (33 clips)
+## Recommended (36 clips)
 
 | Clip | Length | Loops | Speed m/s | Pose | Why |
 | --- | --- | --- | --- | --- | --- |
@@ -86,8 +88,11 @@ The tables below list every clip. *Speed* is the natural travel speed of looping
 | `proDieRight` | 3.3 s | once | - | crouched | Knock-out fall by hit direction (Kids Play: people are stunned, not killed); play then hold |
 | `proDieBack` | 2.967 s | once | - | falling | Knock-out fall by hit direction (Kids Play: people are stunned, not killed); play then hold |
 | `proDieFront` | 3.433 s | once | - | falling | Knock-out fall by hit direction (Kids Play: people are stunned, not killed); play then hold |
+| `rifleReload` | 3.3 s | once | - | aim | Real rifle reload (3.3 s): layer its arms over any move for the SMG, shotgun and rocket launcher |
+| `rifleGrenade` | 3.2 s | once | - | ready | Grenade throw (3.2 s, release at 1.88 s): the full pull-pin, wind-up and throw |
+| `rifleHit` | 0.433 s | once | - | aim | Flinch while holding a gun (0.43 s): hit reaction with a gun in hand |
 
-## Maybe later (34 clips)
+## Maybe later (38 clips)
 
 | Clip | Length | Loops | Speed m/s | Pose | Why |
 | --- | --- | --- | --- | --- | --- |
@@ -125,8 +130,12 @@ The tables below list every clip. *Speed* is the natural travel speed of looping
 | `proCrouchTurnR90` | 1.267 s | once | - | crouched | Crouch and cover: the game has no crouch state yet |
 | `proDieFrontHead` | 2.833 s | once | - | crouched | Longer fall for a hit from a rocket or shotgun |
 | `proDieBackHead` | 3.7 s | once | - | crouched | Longer fall for a hit from a rocket or shotgun |
+| `rifleJump` | 0.6 s | once | - | ready | Short rifle jump; the pro jump set is used instead |
+| `rifleStrafeWalkL` | 1.033 s | loop | 1.2 | aim | Walking-pace rifle strafe (1.2 / 0.9 m/s) for an aim-down-sights mode |
+| `rifleStrafeWalkR` | 1.433 s | loop | 0.7 | aim | Walking-pace rifle strafe (1.2 / 0.9 m/s) for an aim-down-sights mode |
+| `rifleFireShort` | 0.267 s | loop | - | aim | A 0.27 s firing loop, recoil is slight; the game adds its own kick |
 
-## Not needed (17 clips)
+## Not needed (19 clips)
 
 | Clip | Length | Loops | Speed m/s | Pose | Why |
 | --- | --- | --- | --- | --- | --- |
@@ -147,3 +156,5 @@ The tables below list every clip. *Speed* is the natural travel speed of looping
 | `proTurnL90` | 1 s | once | - | low | Turn on the spot: the game rotates the body itself |
 | `proTurnR90` | 1 s | once | - | ready | Turn on the spot: the game rotates the body itself |
 | `proDieCrouchFrontHead` | 1.9 s | once | - | crouched | Crouching death, not needed |
+| `rifleTurnL` | 1 s | once | - | aim | Turn on the spot: the game rotates the body itself |
+| `rifleTurnR45` | 1 s | once | - | aim | Turn on the spot: the game rotates the body itself |
