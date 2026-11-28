@@ -15,15 +15,15 @@ test('the Smash Town hero has the 15 rig joints, with the right parents and Left
   rig.root.updateMatrixWorld(true);
   const at = (b) => new globalThis.THREE.Vector3().setFromMatrixPosition(rig.j[b].matrixWorld);
   assert.ok(at('shL').x > 0 && at('shR').x < 0 && at('hipL').x > 0 && at('hipR').x < 0);
-  assert.ok(Math.abs(rig.hipsRest - 0.84) < 1e-9);
+  assert.ok(Math.abs(rig.hipsRest - 0.94) < 1e-9);
 });
 
-test('it stands about 1.85 m tall (hair on top) with its feet on the ground', () => {
+test("it has the Stranger's build (about 2 m with the hair) with its feet on the ground", () => {
   const rig = buildSmashTownHero();
   rig.root.updateMatrixWorld(true);
   const box = new globalThis.THREE.Box3().setFromObject(rig.root);
   assert.ok(Math.abs(box.min.y) < 0.03, 'feet at ' + box.min.y);
-  assert.ok(box.max.y > 1.8 && box.max.y < 1.9, 'height ' + box.max.y);
+  assert.ok(box.max.y > 1.95 && box.max.y < 2.1, 'height ' + box.max.y);
 });
 
 test('it is dressed in the game look, and the colours can be changed', () => {

@@ -349,10 +349,12 @@ function pose(dt) {
   const c = CLIPS[state.clip];
   if (!c) return;
   if (state.playing) state.t += dt * state.speed;
-  if (!c.loop) {                                  // a one-shot clip wraps when Loop is on, and holds its last frame when it is off
-    if (state.loop) state.t %= c.d;
-    else state.t = Math.min(state.t, c.d);
-  }
+  // A bad time (NaN from a zero-length clip, a stuck slider or a huge frame gap) would poison every joint and make all models vanish
+  // until the page was reloaded, so it is put back to the start; and a looping clip's time is kept inside one cycle so it never grows.
+  if (!Number.isFinite(state.t) || !(c.d > 0)) state.t = 0;
+  if (c.loop) state.t %= c.d;
+  else if (state.loop) state.t %= c.d;           // a one-shot clip wraps when Loop is on, and holds its last frame when it is off
+  else state.t = Math.min(state.t, c.d);
   for (const b of rig.bones || BONES) rig.j[b].quaternion.identity();
   sample(CLIPS, rig, state.clip, state.t);
   undoAPose(rig);
@@ -751,7 +753,8 @@ function wireCamera() {
 
 let last = performance.now();
 function frame(now) {
-  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  const gap = (now - last) / 1000; last = now;
+  const dt = Number.isFinite(gap) ? Math.max(0, Math.min(0.05, gap)) : 0;   // never negative, never NaN
   if (rig) {
     if (rig.own) {
       // one of our own creatures: it walks while playing and idles when paused

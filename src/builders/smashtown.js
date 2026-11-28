@@ -21,8 +21,9 @@ const tb = (w0, w1, h, d0, d1) => {
 // a colour a little darker or lighter
 const shade = (c, k) => { const o = new THREE.Color(c); o.multiplyScalar(k); return o.getHex(); };
 
-// Proportions (metres): an average adult, about 1.86 m with the hair
-const P = { thigh: 0.37, shin: 0.37, ankle: 0.1, torsoH: 0.55, shoulderW: 0.2, armR: 0.058, legR: 0.073, hipW: 0.1, headS: 1.04 };
+// Proportions (metres): exactly the Stranger's (stranger.js), so the two stand side by side as the same build: 0.42 thigh, 0.42 shin, 0.6 chest,
+// 0.2 to the shoulder, 0.1 to the hip, a head scaled 1.12. The ankle joint sits a hand's width above the floor so the sole rests on it.
+const P = { thigh: 0.42, shin: 0.42, ankle: 0.1, torsoH: 0.6, shoulderW: 0.2, armR: 0.06, legR: 0.075, hipW: 0.1, headS: 1.12 };
 
 function skeleton() {
   const root = new THREE.Group();
