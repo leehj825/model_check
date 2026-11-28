@@ -63,3 +63,16 @@ test('the sliders resize it: a longer chest lifts the head, longer thighs lower 
   const thick = deformRig(fresh(), { upperArmL: { width: 2 }, upperArmR: { width: 2 } });
   assert.ok(armBox(thick) > armBox(base) + 0.05, `${armBox(thick)} vs ${armBox(base)}`);
 });
+
+test('the Smash Town player .glb is converted: a skinned mesh on the 15 rig joints, feet on the ground, about 1.8 m tall', async () => {
+  const { decode } = await import('../src/models.js');
+  const data = (await import('../data/characters/smashtown_player.js')).default;
+  const ch = decode(data, 'smashtown_player');
+  assert.ok(ch.nv > 1000 && ch.nt > 1000);
+  for (const b of BONES) assert.ok(ch.joints[b], 'joint ' + b);
+  let lo = Infinity, hi = -Infinity;
+  for (let i = 1; i < ch.pos.length; i += 3) { lo = Math.min(lo, ch.pos[i]); hi = Math.max(hi, ch.pos[i]); }
+  assert.ok(Math.abs(lo) < 0.05, 'feet at ' + lo);
+  assert.ok(hi > 1.7 && hi < 1.9, 'height ' + hi);
+  assert.ok(fs.existsSync(new URL('../data/glb/smashtown_player.glb', import.meta.url)), 'the source .glb is kept');
+});
