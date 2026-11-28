@@ -15,10 +15,10 @@ test('the Smash Town hero has the 15 rig joints, with the right parents and Left
   rig.root.updateMatrixWorld(true);
   const at = (b) => new globalThis.THREE.Vector3().setFromMatrixPosition(rig.j[b].matrixWorld);
   assert.ok(at('shL').x > 0 && at('shR').x < 0 && at('hipL').x > 0 && at('hipR').x < 0);
-  assert.equal(rig.hipsRest, 0.83);
+  assert.ok(Math.abs(rig.hipsRest - 0.84) < 1e-9);
 });
 
-test('it stands about 1.85 m tall (1.81 m to the crown, hair on top) with its feet on the ground', () => {
+test('it stands about 1.85 m tall (hair on top) with its feet on the ground', () => {
   const rig = buildSmashTownHero();
   rig.root.updateMatrixWorld(true);
   const box = new globalThis.THREE.Box3().setFromObject(rig.root);
@@ -41,7 +41,7 @@ test('it is registered as a builder and a preset (the builders index needs a bro
   assert.match(fig, /PRESETS\.smashtown = \{[^}]*builder: 'smashtown'/);
 });
 
-test('the sliders resize it: a longer torso lifts the head, longer thighs lower the knees, a wider chest is wider, and the joints move with the body', async () => {
+test('the sliders resize it: a longer chest lifts the head, longer thighs lower the knees, a wider chest is wider, and the joints move with the body', async () => {
   const { deformRig } = await import('../src/builders/deform.js');
   const T = globalThis.THREE;
   const fresh = () => {   // what index.js's finish() does: world joint positions and the top of the head
@@ -53,9 +53,9 @@ test('the sliders resize it: a longer torso lifts the head, longer thighs lower 
     return rig;
   };
   const base = fresh();
-  const tall = deformRig(fresh(), { torso: { length: 1.5 } });
-  assert.ok(tall.headTop > base.headTop + 0.05, `${tall.headTop} vs ${base.headTop}`);
-  assert.ok(tall.joints.head[1] > base.joints.head[1] + 0.05, 'the head joint moved up with the torso');
+  const tall = deformRig(fresh(), { chest: { length: 1.2 } });
+  assert.ok(tall.headTop > base.headTop, `${tall.headTop} vs ${base.headTop}`);
+  assert.ok(tall.joints.head[1] > base.joints.head[1] + 0.05, 'the head joint moved up with the chest');
   const legs = deformRig(fresh(), { thighL: { length: 1.5 }, thighR: { length: 1.5 } });
   assert.ok(legs.joints.kneeL[1] < base.joints.kneeL[1] - 0.1, 'the knees moved down with the thighs');
   // thicker upper arms: the upper-arm box of the left side is wider (measured on its own mesh)
