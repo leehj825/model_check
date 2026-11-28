@@ -22,6 +22,8 @@ import knight from '../data/characters/medieval_knight.js';
 import yuna from '../data/characters/yuna.js';
 import kyle from '../data/characters/kyle.js';
 import player from '../data/characters/player.js';
+// The player of the game Smash Town (a Mixamo-style .glb, converted with tools/convert_glb.py): the model the game will use for its hero
+import smashtownPlayer from '../data/characters/smashtown_player.js';
 import ruen from '../data/characters/ruen.js';
 import ceo from '../data/characters/ceo.js';
 import enforcer from '../data/characters/enforcer.js';
@@ -66,8 +68,11 @@ function useClips(name) {
   if (!CLIP_NAMES.includes(state.clip)) state.clip = CLIP_NAMES.includes('idle') ? 'idle' : CLIP_NAMES[0];
 }
 // The custom meshes: the Nexus crew, and the converted models (each in its own data file, from tools/convert_glb.py)
-const DATA = { ...Object.fromEntries(Object.keys(crew.meta).map(k => [k, crew])), yuna, kyle, player, ruen, ceo, enforcer, medieval_knight: knight, medieval_man: man, claymation, claymation_tripo: claymationTripo, claymation_parts: claymationParts, claymation_woman: claymationWoman, claymation_man: claymationMan, claymation_guard: claymationGuard, claymation_knight: claymationKnight, claymation_cultist: claymationCultist, claymation_goblin: claymationGoblin, claymation_bandit: claymationBandit, claymation_iron: claymationIron, claymation_diamond: claymationDiamond, weapon_dagger: weaponDagger, weapon_bag: weaponBag, weapon_sword: weaponSword, weapon_shield: weaponShield, weapon_staff: weaponStaff, weapon_hammer: weaponHammer, weapon_axe: weaponAxe };
-let KINDS = Object.keys(DATA).filter(k => !k.startsWith('weapon_'));      // the weapons are in DATA for the hand items, not in the model list
+const DATA = { smashtown_player: smashtownPlayer, ...Object.fromEntries(Object.keys(crew.meta).map(k => [k, crew])), yuna, kyle, player, ruen, ceo, enforcer, medieval_knight: knight, medieval_man: man, claymation, claymation_tripo: claymationTripo, claymation_parts: claymationParts, claymation_woman: claymationWoman, claymation_man: claymationMan, claymation_guard: claymationGuard, claymation_knight: claymationKnight, claymation_cultist: claymationCultist, claymation_goblin: claymationGoblin, claymation_bandit: claymationBandit, claymation_iron: claymationIron, claymation_diamond: claymationDiamond, weapon_dagger: weaponDagger, weapon_bag: weaponBag, weapon_sword: weaponSword, weapon_shield: weaponShield, weapon_staff: weaponStaff, weapon_hammer: weaponHammer, weapon_axe: weaponAxe };
+// The Claymation models stay in the code and in DATA, but are not shown in the lists (set SHOW_CLAYMATION to bring them back)
+const SHOW_CLAYMATION = false;
+const hidden = (key, label = '') => !SHOW_CLAYMATION && (key.startsWith('claymation') || /claymation/i.test(label));
+let KINDS = Object.keys(DATA).filter(k => !k.startsWith('weapon_') && !hidden(k));      // the weapons are in DATA for the hand items, not in the model list
 let uploads = 0;
 // Custom models kept in the code (data/characters): loaded when the page starts, and listed with the others
 const BUILT_IN_CMF = ['rogue_cape.cmf'];
@@ -148,7 +153,7 @@ function saveBytes(data, filename) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-const NAMES = { ruen: 'Ruen', kyle: 'Kyle', yuna: 'Yuna', player: 'Jin', husk: 'Husk', brute: 'Husk Brute', loader: 'Loader Mech', enforcer: 'Enforcer', ceo: 'The CEO', medieval_knight: 'Medieval knight', medieval_man: 'Medieval man', claymation: 'Claymation character', claymation_tripo: 'Claymation (Tripo)', claymation_parts: 'Claymation (parts)', claymation_woman: 'Claymation woman', claymation_man: 'Claymation man', claymation_guard: 'Claymation guard', claymation_knight: 'Claymation knight', claymation_cultist: 'Claymation shadow cultist', claymation_goblin: 'Claymation goblin', claymation_bandit: 'Claymation bandit', claymation_iron: 'Claymation iron armor', claymation_diamond: 'Claymation diamond armor', weapon_dagger: 'Weapon: dagger', weapon_bag: 'Weapon: bag', weapon_sword: 'Weapon: sword', weapon_shield: 'Weapon: shield', weapon_staff: 'Weapon: staff', weapon_hammer: 'Weapon: hammer', weapon_axe: 'Weapon: axe' };
+const NAMES = { smashtown_player: 'Smash Town player', ruen: 'Ruen', kyle: 'Kyle', yuna: 'Yuna', player: 'Jin', husk: 'Husk', brute: 'Husk Brute', loader: 'Loader Mech', enforcer: 'Enforcer', ceo: 'The CEO', medieval_knight: 'Medieval knight', medieval_man: 'Medieval man', claymation: 'Claymation character', claymation_tripo: 'Claymation (Tripo)', claymation_parts: 'Claymation (parts)', claymation_woman: 'Claymation woman', claymation_man: 'Claymation man', claymation_guard: 'Claymation guard', claymation_knight: 'Claymation knight', claymation_cultist: 'Claymation shadow cultist', claymation_goblin: 'Claymation goblin', claymation_bandit: 'Claymation bandit', claymation_iron: 'Claymation iron armor', claymation_diamond: 'Claymation diamond armor', weapon_dagger: 'Weapon: dagger', weapon_bag: 'Weapon: bag', weapon_sword: 'Weapon: sword', weapon_shield: 'Weapon: shield', weapon_staff: 'Weapon: staff', weapon_hammer: 'Weapon: hammer', weapon_axe: 'Weapon: axe' };
 // Custom-mesh sliders: one per body part. Parts with two sides apply to both (the torso, neck, head and chest have one).
 // linked: the length and the width move together (the hips: their overall width, with no length of their own).
 const MESH_PARTS = [
@@ -349,10 +354,12 @@ function pose(dt) {
   const c = CLIPS[state.clip];
   if (!c) return;
   if (state.playing) state.t += dt * state.speed;
-  if (!c.loop) {                                  // a one-shot clip wraps when Loop is on, and holds its last frame when it is off
-    if (state.loop) state.t %= c.d;
-    else state.t = Math.min(state.t, c.d);
-  }
+  // A bad time (NaN from a zero-length clip, a stuck slider or a huge frame gap) would poison every joint and make all models vanish
+  // until the page was reloaded, so it is put back to the start; and a looping clip's time is kept inside one cycle so it never grows.
+  if (!Number.isFinite(state.t) || !(c.d > 0)) state.t = 0;
+  if (c.loop) state.t %= c.d;
+  else if (state.loop) state.t %= c.d;           // a one-shot clip wraps when Loop is on, and holds its last frame when it is off
+  else state.t = Math.min(state.t, c.d);
   for (const b of rig.bones || BONES) rig.j[b].quaternion.identity();
   sample(CLIPS, rig, state.clip, state.t);
   undoAPose(rig);
@@ -388,7 +395,7 @@ function renderPresets() {
     for (const [id, label] of [...Object.entries(PROPS), ...Object.entries(USER_PROPS).map(([k, m]) => [k, m.name])]) box.append(chip(label, id === state.prop, () => { state.prop = id; rebuild(); renderPresets(); updateInfo(); }));
     return;
   }
-  for (const [id, p] of Object.entries(PRESETS)) box.append(chip(p.label, id === state.preset, () => { state.preset = id; state.figure = {}; rebuild(); renderPresets(); renderClips(); renderSliders(); updateInfo(); }));
+  for (const [id, p] of Object.entries(PRESETS)) if (!hidden(id, p.label)) box.append(chip(p.label, id === state.preset, () => { state.preset = id; state.figure = {}; rebuild(); renderPresets(); renderClips(); renderSliders(); updateInfo(); }));
 }
 
 // Clip groups, by name (the first that matches), so the list can be narrowed to one kind of motion
@@ -751,7 +758,8 @@ function wireCamera() {
 
 let last = performance.now();
 function frame(now) {
-  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  const gap = (now - last) / 1000; last = now;
+  const dt = Number.isFinite(gap) ? Math.max(0, Math.min(0.05, gap)) : 0;   // never negative, never NaN
   if (rig) {
     if (rig.own) {
       // one of our own creatures: it walks while playing and idles when paused
