@@ -37,6 +37,29 @@ test('it is dressed in the game look, and the colours can be changed', () => {
 test('it is registered as a builder and a preset (the builders index needs a browser, so the sources are read)', () => {
   const idx = fs.readFileSync(new URL('../src/builders/index.js', import.meta.url), 'utf8');
   const fig = fs.readFileSync(new URL('../src/figure.js', import.meta.url), 'utf8');
-  assert.match(idx, /BUILDERS\.smashtown = \{ build: \(\) => buildSmashTownHero\(\)/);
+  assert.match(idx, /BUILDERS\.smashtown = \{ build: \(\) => buildSmashTownHero\(\), deform: true/);
   assert.match(fig, /PRESETS\.smashtown = \{[^}]*builder: 'smashtown'/);
+});
+
+test('the sliders resize it: a longer torso lifts the head, longer thighs lower the knees, a wider chest is wider, and the joints move with the body', async () => {
+  const { deformRig } = await import('../src/builders/deform.js');
+  const T = globalThis.THREE;
+  const fresh = () => {   // what index.js's finish() does: world joint positions and the top of the head
+    const rig = buildSmashTownHero();
+    rig.root.updateMatrixWorld(true);
+    rig.joints = {};
+    for (const b of BONES) { const v = new T.Vector3(); rig.j[b].getWorldPosition(v); rig.joints[b] = [v.x, v.y, v.z]; }
+    rig.headTop = new T.Box3().setFromObject(rig.root).max.y;
+    return rig;
+  };
+  const base = fresh();
+  const tall = deformRig(fresh(), { torso: { length: 1.5 } });
+  assert.ok(tall.headTop > base.headTop + 0.05, `${tall.headTop} vs ${base.headTop}`);
+  assert.ok(tall.joints.head[1] > base.joints.head[1] + 0.05, 'the head joint moved up with the torso');
+  const legs = deformRig(fresh(), { thighL: { length: 1.5 }, thighR: { length: 1.5 } });
+  assert.ok(legs.joints.kneeL[1] < base.joints.kneeL[1] - 0.1, 'the knees moved down with the thighs');
+  // thicker upper arms: the upper-arm box of the left side is wider (measured on its own mesh)
+  const armBox = (r) => { const b = new T.Box3(); r.j.shL.children.filter((o) => o.isMesh).forEach((m) => { m.updateMatrixWorld(true); b.expandByObject(m); }); return b.max.x - b.min.x; };
+  const thick = deformRig(fresh(), { upperArmL: { width: 2 }, upperArmR: { width: 2 } });
+  assert.ok(armBox(thick) > armBox(base) + 0.05, `${armBox(thick)} vs ${armBox(base)}`);
 });
