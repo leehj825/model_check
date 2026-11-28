@@ -35,6 +35,7 @@ export function deformRig(rig, edits = {}) {
     }
     pos.needsUpdate = true;
     if (geo.attributes.normal) geo.computeVertexNormals();
+    geo.computeBoundingBox(); geo.computeBoundingSphere();   // a clone keeps the old bounds, which would be wrong for culling and for measuring
     o.geometry = geo;
   });
 

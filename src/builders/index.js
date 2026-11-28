@@ -36,8 +36,8 @@ export const BUILDERS = {
 // The adventurer from the game Claymation
 BUILDERS.adventurer = { build: () => buildAdventurer(), skin: 0xe6a97c, hand: { w: 0.001, l: 0.001, dy: 0 } };
 
-// The hero of the game Smash Town (its hands are part of the forearm boxes, so no extra hand pieces)
-BUILDERS.smashtown = { build: () => buildSmashTownHero(), skin: 0xe0ac69, hand: { w: 0.001, l: 0.001, dy: 0 } };
+// The hero of the game Smash Town (sized with the custom mesh's sliders, like the other game figures; its hands are part of the forearm boxes, so no extra hand pieces)
+BUILDERS.smashtown = { build: () => buildSmashTownHero(), deform: true, skin: 0xe0ac69, hand: { w: 0.001, l: 0.001, dy: 0 } };
 
 // factors: for a figure with the stranger's own sliders, its factors; for a deformable figure, the custom mesh's edits
 export function buildBuilt(name, factors = {}) {
