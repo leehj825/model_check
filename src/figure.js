@@ -74,6 +74,8 @@ const OWN = [['hopper', 'Moss Hopper'], ['crawler', 'Crystal Crawler'], ['wisp',
 for (const [own, label, variant] of OWN) PRESETS['own_' + (variant ? own + '_' + variant : own)] = { label: label + ' (Claymation)', own, variant };
 
 PRESETS.adventurer = { ...PRESETS.vending, label: 'Adventurer (Claymation)', builder: 'adventurer' };
+// The hero of the game Smash Town: a blocky 15-joint figure (src/builders/smashtown.js); the vending figure's sliders stand in for it in figure mode.
+PRESETS.smashtown = { ...PRESETS.vending, label: 'Player (Smash Town)', builder: 'smashtown' };
 
 const Y = new THREE.Vector3(0, 1, 0), ZERO = new THREE.Vector3();
 // Unit primitives. A round part is a cylinder of radius 1 and height 1 (centred), a square part a four-sided one whose

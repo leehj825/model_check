@@ -1,0 +1,42 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import { BONES, PARENT } from '../src/rig.js';
+
+// the builders take three.js as a global (as the viewer loads it)
+vm.runInThisContext(fs.readFileSync(new URL('../vendor/three.min.js', import.meta.url), 'utf8'));
+const { buildSmashTownHero, LOOK } = await import('../src/builders/smashtown.js');
+
+test('the Smash Town hero has the 15 rig joints, with the right parents and Left = +x', () => {
+  const rig = buildSmashTownHero();
+  for (const b of BONES) assert.ok(rig.j[b], 'missing joint ' + b);
+  for (const b of BONES.slice(1)) assert.equal(rig.j[b].parent, rig.j[PARENT[b]], `${b} should hang from ${PARENT[b]}`);
+  rig.root.updateMatrixWorld(true);
+  const at = (b) => new globalThis.THREE.Vector3().setFromMatrixPosition(rig.j[b].matrixWorld);
+  assert.ok(at('shL').x > 0 && at('shR').x < 0 && at('hipL').x > 0 && at('hipR').x < 0);
+  assert.equal(rig.hipsRest, 0.83);
+});
+
+test('it stands about 1.85 m tall (1.81 m to the crown, hair on top) with its feet on the ground', () => {
+  const rig = buildSmashTownHero();
+  rig.root.updateMatrixWorld(true);
+  const box = new globalThis.THREE.Box3().setFromObject(rig.root);
+  assert.ok(Math.abs(box.min.y) < 0.03, 'feet at ' + box.min.y);
+  assert.ok(box.max.y > 1.8 && box.max.y < 1.9, 'height ' + box.max.y);
+});
+
+test('it is dressed in the game look, and the colours can be changed', () => {
+  const cols = (rig) => { const s = new Set(); rig.root.traverse((o) => { if (o.isMesh) s.add(o.material.color.getHex()); }); return s; };
+  const c = cols(buildSmashTownHero());
+  for (const k of ['shirt', 'pants', 'skin', 'shoe', 'hair']) assert.ok(c.has(LOOK[k]), k);
+  const green = cols(buildSmashTownHero({ shirt: 0x2fb87a }));
+  assert.ok(green.has(0x2fb87a) && !green.has(LOOK.shirt));
+});
+
+test('it is registered as a builder and a preset (the builders index needs a browser, so the sources are read)', () => {
+  const idx = fs.readFileSync(new URL('../src/builders/index.js', import.meta.url), 'utf8');
+  const fig = fs.readFileSync(new URL('../src/figure.js', import.meta.url), 'utf8');
+  assert.match(idx, /BUILDERS\.smashtown = \{ build: \(\) => buildSmashTownHero\(\)/);
+  assert.match(fig, /PRESETS\.smashtown = \{[^}]*builder: 'smashtown'/);
+});
