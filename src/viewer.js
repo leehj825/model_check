@@ -16,6 +16,7 @@ import { buildShipRig, syncShip } from './shipRig.js';
 import PART_NAMES from '../data/ships/part_names.js';
 import { BUILDERS, buildBuilt } from './builders/index.js';
 import { addHandPieces, DEFAULT_HAND } from './builders/hands.js';
+import { HAND_POSES, hasFingers, applyHand } from './handposes.js';
 import crew from '../data/nexus/models.js';
 import knight from '../data/characters/medieval_knight.js';
 // The Nexus characters with source GLB files, converted (tools/convert_glb.py): they replace the baked crew data for these keys
@@ -171,7 +172,7 @@ const MESH_PARTS = [
 ];
 const sides = id => (['torso', 'neck', 'head', 'chest'].includes(id) ? [id] : [id + 'L', id + 'R']);
 
-const state = { mode: 'mesh', kind: 'ruen', preset: 'default', prop: 'well', ship: 'merchant', shipParts: {}, shipSel: null, clip: 'idle', t: 0, playing: true, speed: 1, loop: true, bones: false, wire: false, edits: {}, figure: {}, hands: { R: '', L: '' } };
+const state = { mode: 'mesh', kind: 'ruen', preset: 'default', prop: 'well', ship: 'merchant', shipParts: {}, shipSel: null, clip: 'idle', t: 0, playing: true, speed: 1, loop: true, bones: false, wire: false, edits: {}, figure: {}, hands: { R: '', L: '' }, fingers: { R: '', L: '' } };
 let rig = null, yaw = 0.5, pitch = 0.2, dist = 4.2;
 const target = new THREE.Vector3(0, 0.9, 0);
 
@@ -320,6 +321,7 @@ function rebuild() {
     if (rig.mesh) applyMeshEdits();
     attachHandItems();
   }
+  renderFingers();
   makeOverlay();
   overlay.visible = state.bones && !!rig && !rig.static && !rig.creature;
   $('exportName').value = !rig ? (SHIPS[state.ship]?.name || '') : rig.static ? (rig.prop.label || '') : (NAMES[state.kind] || state.kind);
@@ -362,6 +364,7 @@ function pose(dt) {
   for (const b of rig.bones || BONES) rig.j[b].quaternion.identity();
   sample(CLIPS, rig, state.clip, state.t);
   undoAPose(rig);
+  for (const side of ['R', 'L']) if (hasFingers(rig, side)) applyHand(rig, side, state.fingers[side]);   // the finger joints (a model that has them): the chosen hand pose
 }
 
 
@@ -380,6 +383,22 @@ function renderHands() {
     const name = document.createElement('span'); name.className = 'note'; name.textContent = label + ': '; row.append(name);
     row.append(chip('None', !state.hands[side], () => { state.hands[side] = ''; rebuild(); renderHands(); }));
     for (const [k, text] of HAND_ITEMS) row.append(chip(text, state.hands[side] === k, () => { state.hands[side] = k; rebuild(); renderHands(); }));
+    box.append(row);
+  }
+}
+
+// Hand poses, for a model with finger joints (the Smash Town player has them)
+function renderFingers() {
+  const box = $('fingers'); if (!box) return;
+  box.textContent = '';
+  const has = state.mode === 'mesh' && rig && !rig.static && ['R', 'L'].some(s => hasFingers(rig, s));
+  if (!has) return;
+  for (const [side, label] of [['R', 'Right hand pose'], ['L', 'Left hand pose']]) {
+    if (!hasFingers(rig, side)) continue;
+    const row = document.createElement('div'); row.className = 'chips';
+    const name = document.createElement('span'); name.className = 'note'; name.textContent = label + ': '; row.append(name);
+    row.append(chip('Model\'s own', !state.fingers[side], () => { state.fingers[side] = ''; renderFingers(); }));
+    for (const [k, p] of Object.entries(HAND_POSES)) row.append(chip(p.label, state.fingers[side] === k, () => { state.fingers[side] = k; renderFingers(); }));
     box.append(row);
   }
 }

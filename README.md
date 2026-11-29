@@ -13,6 +13,7 @@ Both bind to the same 15-joint rig (`src/rig.js`), so any clip plays on either.
 src/rig.js        the joints, their parents, and the limb segments that can be resized
 src/models.js     decodes baked characters into typed arrays (no three.js needed)
 src/limbs.js      resizes limbs: length along a segment, width across it, blended through the skin weights
+src/handposes.js  hand poses for models with finger joints (open, relaxed, fist, grip, point, peace, thumbs up, OK, rock): the clips drive only the 15 body joints
 src/mocap.js      plays motion-capture clips on any rig (ported from Nexus js/mocap.js; needs three.js)
 src/figure.js     Mode 2: a figure built in code, sized by part (the sliders are listed in PARTS)
 src/viewer.js     the viewer page (both modes, clips, sizes)
