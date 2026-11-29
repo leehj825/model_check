@@ -23,6 +23,7 @@ src/builders/     characters ported from the games' own code: stranger.js (Nexus
                   each mesh moves with the joint it hangs from, and the joints move with it, so the clips still drive the body.
 index.html        the viewer page
 vendor/           three.js r128 (MIT, see LICENSE-three.txt), loaded as a global THREE
+tools/rig_by_transfer.py   gives an unrigged humanoid .glb a skeleton by copying the skin weights of a rigged one (used for Donna)
 tools/convert_glb.py   .glb -> data/characters/<name>.js (Mode 1 converter; uses numpy and Pillow)
 data/nexus/       the Nexus crew models
 data/characters/*.cmf   the hero of Smash Town (smashtown_player) and its people (mr_park, bonnie, kane, mayor_bigsby, wealthy_bodyguard, street_brawler, civic, street_pedestrian_*, gang0..gang4), made with tools/convert_glb.py --cmf. The hero, a common model file (docs/CMF.md): 45 bones (the 15 of the rig and the fingers), 6,372 vertices, textured

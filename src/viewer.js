@@ -76,7 +76,7 @@ let uploads = 0;
 // Custom models kept in the code (data/characters): loaded when the page starts, and listed with the others
 // (smashtown_player.cmf: the hero of the game Smash Town, listed first)
 // (the people of Smash Town, from the game's .glb files: tools/convert_glb.py --cmf)
-const SMASH_TOWN_PEOPLE = { mr_park: 'Mr. Park', bonnie: 'Bonnie', kane: 'Kane', mayor_bigsby: 'Mayor Bigsby', wealthy_bodyguard: 'Wealthy bodyguard', street_brawler: 'Street brawler', civic: 'Civic official', street_pedestrian_female: 'Pedestrian (woman)', street_pedestrian_male: 'Pedestrian (man)', gang0: 'Gang 0', gang1: 'Gang 1', gang2: 'Gang 2', gang3: 'Gang 3', gang4: 'Gang 4' };
+const SMASH_TOWN_PEOPLE = { mr_park: 'Mr. Park', donna: 'Donna (auto-rigged)', bonnie: 'Bonnie', kane: 'Kane', mayor_bigsby: 'Mayor Bigsby', wealthy_bodyguard: 'Wealthy bodyguard', street_brawler: 'Street brawler', civic: 'Civic official', street_pedestrian_female: 'Pedestrian (woman)', street_pedestrian_male: 'Pedestrian (man)', gang0: 'Gang 0', gang1: 'Gang 1', gang2: 'Gang 2', gang3: 'Gang 3', gang4: 'Gang 4' };
 const BUILT_IN_CMF = ['smashtown_player.cmf', ...Object.keys(SMASH_TOWN_PEOPLE).map(k => k + '.cmf'), 'rogue_cape.cmf'];
 async function loadBuiltIns() {
   for (const file of BUILT_IN_CMF) {
