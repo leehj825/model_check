@@ -25,7 +25,7 @@ index.html        the viewer page
 vendor/           three.js r128 (MIT, see LICENSE-three.txt), loaded as a global THREE
 tools/convert_glb.py   .glb -> data/characters/<name>.js (Mode 1 converter; uses numpy and Pillow)
 data/nexus/       the Nexus crew models
-data/characters/smashtown_player.cmf   the hero of Smash Town, a common model file (docs/CMF.md): 45 bones (the 15 of the rig and the fingers), 6,372 vertices, textured
+data/characters/*.cmf   the hero of Smash Town (smashtown_player) and its people (mr_park, bonnie, kane, mayor_bigsby, wealthy_bodyguard, street_brawler, civic, street_pedestrian_*, gang0..gang4), made with tools/convert_glb.py --cmf. The hero, a common model file (docs/CMF.md): 45 bones (the 15 of the rig and the fingers), 6,372 vertices, textured
 data/anims.js     the clips from Nexus (DW_ANIMS), copied from js/anims*.js
 data/anims_guns.js  93 gun clips from four Mixamo packs (pistol*, rifle*, pro*), see docs/GUN_ANIMATIONS.md
 tests/            node --test (npm test)
