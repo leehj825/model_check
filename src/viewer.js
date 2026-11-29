@@ -16,14 +16,13 @@ import { buildShipRig, syncShip } from './shipRig.js';
 import PART_NAMES from '../data/ships/part_names.js';
 import { BUILDERS, buildBuilt } from './builders/index.js';
 import { addHandPieces, DEFAULT_HAND } from './builders/hands.js';
+import { HAND_POSES, hasFingers, applyHand } from './handposes.js';
 import crew from '../data/nexus/models.js';
 import knight from '../data/characters/medieval_knight.js';
 // The Nexus characters with source GLB files, converted (tools/convert_glb.py): they replace the baked crew data for these keys
 import yuna from '../data/characters/yuna.js';
 import kyle from '../data/characters/kyle.js';
 import player from '../data/characters/player.js';
-// The player of the game Smash Town (a Mixamo-style .glb, converted with tools/convert_glb.py): the model the game will use for its hero
-import smashtownPlayer from '../data/characters/smashtown_player.js';
 import ruen from '../data/characters/ruen.js';
 import ceo from '../data/characters/ceo.js';
 import enforcer from '../data/characters/enforcer.js';
@@ -68,22 +67,25 @@ function useClips(name) {
   if (!CLIP_NAMES.includes(state.clip)) state.clip = CLIP_NAMES.includes('idle') ? 'idle' : CLIP_NAMES[0];
 }
 // The custom meshes: the Nexus crew, and the converted models (each in its own data file, from tools/convert_glb.py)
-const DATA = { smashtown_player: smashtownPlayer, ...Object.fromEntries(Object.keys(crew.meta).map(k => [k, crew])), yuna, kyle, player, ruen, ceo, enforcer, medieval_knight: knight, medieval_man: man, claymation, claymation_tripo: claymationTripo, claymation_parts: claymationParts, claymation_woman: claymationWoman, claymation_man: claymationMan, claymation_guard: claymationGuard, claymation_knight: claymationKnight, claymation_cultist: claymationCultist, claymation_goblin: claymationGoblin, claymation_bandit: claymationBandit, claymation_iron: claymationIron, claymation_diamond: claymationDiamond, weapon_dagger: weaponDagger, weapon_bag: weaponBag, weapon_sword: weaponSword, weapon_shield: weaponShield, weapon_staff: weaponStaff, weapon_hammer: weaponHammer, weapon_axe: weaponAxe };
+const DATA = { ...Object.fromEntries(Object.keys(crew.meta).map(k => [k, crew])), yuna, kyle, player, ruen, ceo, enforcer, medieval_knight: knight, medieval_man: man, claymation, claymation_tripo: claymationTripo, claymation_parts: claymationParts, claymation_woman: claymationWoman, claymation_man: claymationMan, claymation_guard: claymationGuard, claymation_knight: claymationKnight, claymation_cultist: claymationCultist, claymation_goblin: claymationGoblin, claymation_bandit: claymationBandit, claymation_iron: claymationIron, claymation_diamond: claymationDiamond, weapon_dagger: weaponDagger, weapon_bag: weaponBag, weapon_sword: weaponSword, weapon_shield: weaponShield, weapon_staff: weaponStaff, weapon_hammer: weaponHammer, weapon_axe: weaponAxe };
 // The Claymation models stay in the code and in DATA, but are not shown in the lists (set SHOW_CLAYMATION to bring them back)
 const SHOW_CLAYMATION = false;
 const hidden = (key, label = '') => !SHOW_CLAYMATION && (key.startsWith('claymation') || /claymation/i.test(label));
 let KINDS = Object.keys(DATA).filter(k => !k.startsWith('weapon_') && !hidden(k));      // the weapons are in DATA for the hand items, not in the model list
 let uploads = 0;
 // Custom models kept in the code (data/characters): loaded when the page starts, and listed with the others
-const BUILT_IN_CMF = ['rogue_cape.cmf'];
+// (smashtown_player.cmf: the hero of the game Smash Town, listed first)
+// (the people of Smash Town, from the game's .glb files: tools/convert_glb.py --cmf)
+const SMASH_TOWN_PEOPLE = { mr_park: 'Mr. Park', donna: 'Donna', bonnie: 'Bonnie', kane: 'Kane', mayor_bigsby: 'Mayor Bigsby', wealthy_bodyguard: 'Wealthy bodyguard', street_brawler: 'Street brawler', civic: 'Civic official', street_pedestrian_female: 'Pedestrian (woman)', street_pedestrian_male: 'Pedestrian (man)', gang0: 'Gang 0', gang1: 'Gang 1', gang2: 'Gang 2', gang3: 'Gang 3', gang4: 'Gang 4' };
+const BUILT_IN_CMF = ['smashtown_player.cmf', ...Object.keys(SMASH_TOWN_PEOPLE).map(k => k + '.cmf'), 'rogue_cape.cmf'];
 async function loadBuiltIns() {
   for (const file of BUILT_IN_CMF) {
     const key = file.replace(/\.cmf$/i, '');
     try {
       const model = decodeCmf(await (await fetch('data/characters/' + file)).arrayBuffer());
       DATA[key] = cmfToDataset(model, key);
-      NAMES[key] = model.name;
-      if (!KINDS.includes(key)) KINDS = [...KINDS, key];
+      NAMES[key] = SMASH_TOWN_PEOPLE[key] || model.name;
+      if (!KINDS.includes(key)) KINDS = key === 'smashtown_player' ? [key, ...KINDS] : [...KINDS, key];
     } catch (err) {
       console.warn(`could not load ${file}: ${err.message}`);
     }
@@ -153,7 +155,7 @@ function saveBytes(data, filename) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-const NAMES = { smashtown_player: 'Smash Town player', ruen: 'Ruen', kyle: 'Kyle', yuna: 'Yuna', player: 'Jin', husk: 'Husk', brute: 'Husk Brute', loader: 'Loader Mech', enforcer: 'Enforcer', ceo: 'The CEO', medieval_knight: 'Medieval knight', medieval_man: 'Medieval man', claymation: 'Claymation character', claymation_tripo: 'Claymation (Tripo)', claymation_parts: 'Claymation (parts)', claymation_woman: 'Claymation woman', claymation_man: 'Claymation man', claymation_guard: 'Claymation guard', claymation_knight: 'Claymation knight', claymation_cultist: 'Claymation shadow cultist', claymation_goblin: 'Claymation goblin', claymation_bandit: 'Claymation bandit', claymation_iron: 'Claymation iron armor', claymation_diamond: 'Claymation diamond armor', weapon_dagger: 'Weapon: dagger', weapon_bag: 'Weapon: bag', weapon_sword: 'Weapon: sword', weapon_shield: 'Weapon: shield', weapon_staff: 'Weapon: staff', weapon_hammer: 'Weapon: hammer', weapon_axe: 'Weapon: axe' };
+const NAMES = { ruen: 'Ruen', kyle: 'Kyle', yuna: 'Yuna', player: 'Jin', husk: 'Husk', brute: 'Husk Brute', loader: 'Loader Mech', enforcer: 'Enforcer', ceo: 'The CEO', medieval_knight: 'Medieval knight', medieval_man: 'Medieval man', claymation: 'Claymation character', claymation_tripo: 'Claymation (Tripo)', claymation_parts: 'Claymation (parts)', claymation_woman: 'Claymation woman', claymation_man: 'Claymation man', claymation_guard: 'Claymation guard', claymation_knight: 'Claymation knight', claymation_cultist: 'Claymation shadow cultist', claymation_goblin: 'Claymation goblin', claymation_bandit: 'Claymation bandit', claymation_iron: 'Claymation iron armor', claymation_diamond: 'Claymation diamond armor', weapon_dagger: 'Weapon: dagger', weapon_bag: 'Weapon: bag', weapon_sword: 'Weapon: sword', weapon_shield: 'Weapon: shield', weapon_staff: 'Weapon: staff', weapon_hammer: 'Weapon: hammer', weapon_axe: 'Weapon: axe' };
 // Custom-mesh sliders: one per body part. Parts with two sides apply to both (the torso, neck, head and chest have one).
 // linked: the length and the width move together (the hips: their overall width, with no length of their own).
 const MESH_PARTS = [
@@ -172,7 +174,7 @@ const MESH_PARTS = [
 ];
 const sides = id => (['torso', 'neck', 'head', 'chest'].includes(id) ? [id] : [id + 'L', id + 'R']);
 
-const state = { mode: 'mesh', kind: 'ruen', preset: 'default', prop: 'well', ship: 'merchant', shipParts: {}, shipSel: null, clip: 'idle', t: 0, playing: true, speed: 1, loop: true, bones: false, wire: false, edits: {}, figure: {}, hands: { R: '', L: '' } };
+const state = { mode: 'mesh', kind: 'ruen', preset: 'default', prop: 'well', ship: 'merchant', shipParts: {}, shipSel: null, clip: 'idle', t: 0, playing: true, speed: 1, loop: true, bones: false, wire: false, edits: {}, figure: {}, hands: { R: '', L: '' }, fingers: { R: '', L: '' } };
 let rig = null, yaw = 0.5, pitch = 0.2, dist = 4.2;
 const target = new THREE.Vector3(0, 0.9, 0);
 
@@ -321,6 +323,7 @@ function rebuild() {
     if (rig.mesh) applyMeshEdits();
     attachHandItems();
   }
+  renderFingers();
   makeOverlay();
   overlay.visible = state.bones && !!rig && !rig.static && !rig.creature;
   $('exportName').value = !rig ? (SHIPS[state.ship]?.name || '') : rig.static ? (rig.prop.label || '') : (NAMES[state.kind] || state.kind);
@@ -363,6 +366,7 @@ function pose(dt) {
   for (const b of rig.bones || BONES) rig.j[b].quaternion.identity();
   sample(CLIPS, rig, state.clip, state.t);
   undoAPose(rig);
+  for (const side of ['R', 'L']) if (hasFingers(rig, side)) applyHand(rig, side, state.fingers[side]);   // the finger joints (a model that has them): the chosen hand pose
 }
 
 
@@ -381,6 +385,22 @@ function renderHands() {
     const name = document.createElement('span'); name.className = 'note'; name.textContent = label + ': '; row.append(name);
     row.append(chip('None', !state.hands[side], () => { state.hands[side] = ''; rebuild(); renderHands(); }));
     for (const [k, text] of HAND_ITEMS) row.append(chip(text, state.hands[side] === k, () => { state.hands[side] = k; rebuild(); renderHands(); }));
+    box.append(row);
+  }
+}
+
+// Hand poses, for a model with finger joints (the Smash Town player has them)
+function renderFingers() {
+  const box = $('fingers'); if (!box) return;
+  box.textContent = '';
+  const has = state.mode === 'mesh' && rig && !rig.static && ['R', 'L'].some(s => hasFingers(rig, s));
+  if (!has) return;
+  for (const [side, label] of [['R', 'Right hand pose'], ['L', 'Left hand pose']]) {
+    if (!hasFingers(rig, side)) continue;
+    const row = document.createElement('div'); row.className = 'chips';
+    const name = document.createElement('span'); name.className = 'note'; name.textContent = label + ': '; row.append(name);
+    row.append(chip('Model\'s own', !state.fingers[side], () => { state.fingers[side] = ''; renderFingers(); }));
+    for (const [k, p] of Object.entries(HAND_POSES)) row.append(chip(p.label, state.fingers[side] === k, () => { state.fingers[side] = k; renderFingers(); }));
     box.append(row);
   }
 }

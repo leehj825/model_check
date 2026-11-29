@@ -123,10 +123,43 @@ def jpeg(im, size, q=84):
     return buf.getvalue()
 
 
+def parent_of(bone):
+    """The parent of a rig joint (src/rig.js): the 15 body joints, then the finger joints (the knuckle hangs from the wrist)."""
+    body = {'torso': 'hips', 'head': 'torso', 'hipL': 'hips', 'kneeL': 'hipL', 'ankL': 'kneeL', 'hipR': 'hips', 'kneeR': 'hipR', 'ankR': 'kneeR',
+            'shL': 'torso', 'elL': 'shL', 'wrL': 'elL', 'shR': 'torso', 'elR': 'shR', 'wrR': 'elR'}
+    if bone in body: return body[bone]
+    if bone == 'hips': return None
+    side, k = bone[-2], int(bone[-1])
+    return ('wr' + side) if k == 1 else bone[:-1] + str(k - 1)
+
+
+def write_cmf(path, name, bones, joints, headtop, pos, nor, uv, si, sw, idx, base_jpeg, emis_jpeg):
+    """A .cmf file (docs/CMF.md): JSON header, then the streams and the textures."""
+    streams, chunks, at = {}, [], 0
+    def add(key, arr, typ, per):
+        nonlocal at
+        data = np.ascontiguousarray(arr, dtype=typ).tobytes()
+        streams[key] = {'type': {'<f4': 'float32', 'u1': 'uint8', '<u4': 'uint32'}[typ], 'per': per, 'count': len(arr), 'offset': at, 'length': len(data)}
+        chunks.append(data); at += len(data)
+    add('position', pos.reshape(-1, 3), '<f4', 3); add('normal', nor.reshape(-1, 3), '<f4', 3); add('uv', uv.reshape(-1, 2), '<f4', 2)
+    add('skinIndex', si.reshape(-1, 4), 'u1', 4); add('skinWeight', sw.reshape(-1, 4), '<f4', 4); add('index', idx.reshape(-1, 3), '<u4', 3)
+    textures = {}
+    for key, data in (('base', base_jpeg), ('emissive', emis_jpeg)):
+        textures[key] = {'mime': 'image/jpeg', 'offset': at, 'length': len(data)}; chunks.append(data); at += len(data)
+    header = json.dumps({'format': 'cmf', 'version': 1, 'name': name, 'nv': int(len(pos)), 'nt': int(len(idx.reshape(-1, 3))), 'headTop': round(float(headtop), 4),
+                         'bones': bones, 'parents': {b: parent_of(b) for b in bones}, 'joints': {b: [round(float(v), 4) for v in joints[b]] for b in bones},
+                         'streams': streams, 'textures': textures}, separators=(',', ':')).encode()
+    with open(path, 'wb') as f:
+        f.write(b'CMF1' + struct.pack('<II', 1, len(header)) + header)
+        for c in chunks: f.write(c)
+    print('wrote %s: %d KB' % (path, os.path.getsize(path) // 1024))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('glb'); ap.add_argument('name')
     ap.add_argument('--out', default='data/characters'); ap.add_argument('--tex', type=int, default=512)
+    ap.add_argument('--cmf', help='also write a common model file (docs/CMF.md) to this path (floats, not quantised: for games that read .cmf)')
     ap.add_argument('--height', type=float, default=1.8, help='metres, feet to the top of the head')
     ap.add_argument('--remove-yellow', action='store_true', help='drop the triangles that are all yellow in the texture (an ornament that would swing with the leg)')
     ap.add_argument('--coat-legs', action='store_true', help='the coat in front of and between the legs (below the hips) is shared equally by both legs, so it does not pass through one')
@@ -301,6 +334,7 @@ def main():
             'tilt': {'L': [0, 0, 0], 'R': [0, 0, 0]}, 'offset': 0, 'lens': lens,
             'base': 'data:image/jpeg;base64,' + base64.b64encode(base_b).decode(),
             'emissive': 'data:image/jpeg;base64,' + base64.b64encode(emis_b).decode()}
+    if args.cmf: write_cmf(args.cmf, args.name, ALL, J, headtop, pos, nor, uv, si, sw, idx, base_b, emis_b)
     out = {'meta': {args.name: meta}, 'bones': ALL, 'bin': base64.b64encode(raw).decode()}
     os.makedirs(args.out, exist_ok=True)
     path = os.path.join(args.out, args.name + '.js')
