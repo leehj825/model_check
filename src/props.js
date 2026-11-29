@@ -27,18 +27,19 @@ export function buildProp(key) {
 }
 
 // A static .cmf model (decoded by cmf.js) as a prop
-export function buildPropFromModel(model, key) {
-  return propRig({ name: model.name, nv: model.nv, position: model.position, normal: model.normal, uv: model.uv, index: model.index, texture: model.textures?.base || '' }, key);
+// gltfUv: the uvs are glTF's (v = 0 at the top of the image, as .cmf says), not this viewer's own props'
+export function buildPropFromModel(model, key, gltfUv = false) {
+  return propRig({ name: model.name, nv: model.nv, position: model.position, normal: model.normal, uv: model.uv, index: model.index, texture: model.textures?.base || '' }, key, gltfUv);
 }
 
-function propRig(d, key) {
+function propRig(d, key, gltfUv = false) {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(d.position, 3));
   geo.setAttribute('normal', new THREE.BufferAttribute(d.normal, 3));
   geo.setAttribute('uv', new THREE.BufferAttribute(d.uv, 2));
   geo.setIndex(new THREE.BufferAttribute(d.index, 1));
   const tex = new THREE.TextureLoader().load(d.texture);
-  tex.flipY = true; tex.encoding = THREE.sRGBEncoding;
+  tex.flipY = !gltfUv; tex.encoding = THREE.sRGBEncoding;
   const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85, metalness: 0, side: THREE.DoubleSide }));
   const root = new THREE.Group();
   root.add(mesh);

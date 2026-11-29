@@ -77,6 +77,8 @@ let uploads = 0;
 // (smashtown_player.cmf: the hero of the game Smash Town, listed first)
 // (the people of Smash Town, from the game's .glb files: tools/convert_glb.py --cmf)
 const SMASH_TOWN_PEOPLE = { mr_park: 'Mr. Park', donna: 'Donna', bonnie: 'Bonnie', kane: 'Kane', mayor_bigsby: 'Mayor Bigsby', wealthy_bodyguard: 'Wealthy bodyguard', street_brawler: 'Street brawler', civic: 'Civic official', street_pedestrian_female: 'Pedestrian (woman)', street_pedestrian_male: 'Pedestrian (man)', gang0: 'Gang 0', gang1: 'Gang 1', gang2: 'Gang 2', gang3: 'Gang 3', gang4: 'Gang 4' };
+// (the vehicles of Smash Town, with their wheels split off as parts: tools/vehicle_to_cmf.py; shown in the Props list)
+const VEHICLES = { sedan: 'Vehicle: sedan', taxi: 'Vehicle: taxi', sports_car: 'Vehicle: sports car', supercar: 'Vehicle: supercar', musclecar: 'Vehicle: muscle car', pickup_truck: 'Vehicle: pickup truck', limo: 'Vehicle: limo', scooter: 'Vehicle: scooter' };
 const BUILT_IN_CMF = ['smashtown_player.cmf', ...Object.keys(SMASH_TOWN_PEOPLE).map(k => k + '.cmf'), 'rogue_cape.cmf'];
 async function loadBuiltIns() {
   for (const file of BUILT_IN_CMF) {
@@ -88,6 +90,15 @@ async function loadBuiltIns() {
       if (!KINDS.includes(key)) KINDS = key === 'smashtown_player' ? [key, ...KINDS] : [...KINDS, key];
     } catch (err) {
       console.warn(`could not load ${file}: ${err.message}`);
+    }
+  }
+  for (const [key, label] of Object.entries(VEHICLES)) {
+    try {
+      const model = decodeCmf(await (await fetch('data/vehicles/' + key + '.cmf')).arrayBuffer());
+      model.name = label;
+      USER_PROPS['vehicle_' + key] = model;
+    } catch (err) {
+      console.warn(`could not load vehicle ${key}: ${err.message}`);
     }
   }
   renderKinds();
@@ -314,7 +325,7 @@ function rebuild() {
   } else {
     useClips(state.mode === 'mesh' ? 'nexus' : (preset.clips || 'nexus'));
     if (state.mode === 'mesh') rig = buildMeshRig();
-    else if (state.mode === 'props') rig = USER_PROPS[state.prop] ? buildPropFromModel(USER_PROPS[state.prop], state.prop) : buildProp(state.prop);
+    else if (state.mode === 'props') rig = USER_PROPS[state.prop] ? buildPropFromModel(USER_PROPS[state.prop], state.prop, !!USER_PROPS[state.prop].vehicle) : buildProp(state.prop);
     else if (preset.creature) { rig = buildCreature(preset.creature); rig.creature = true; }
     else if (preset.own) { const c = buildCreature2(preset.own, preset.variant); rig = { root: c.group, own: c, t: 0, creature: true }; }
     else if (preset.builder) rig = buildBuilt(preset.builder, BUILDERS[preset.builder].deform ? state.edits : state.figure);
