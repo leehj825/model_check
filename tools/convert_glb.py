@@ -170,6 +170,12 @@ def main():
     args = ap.parse_args()
 
     g = read_glb(args.glb)
+    if not args.yaw and 'LeftArm' in g['jpos'] and 'RightArm' in g['jpos']:
+        # a model that faces sideways (its shoulders are apart along z, not x) is turned to face +z with its left at +x
+        a, b = g['jpos']['LeftArm'], g['jpos']['RightArm']
+        if abs(a[2] - b[2]) > 2 * abs(a[0] - b[0]):
+            args.yaw = -90 if a[2] < b[2] else 90
+            print('the shoulders are apart along z: turning the model %d degrees about the vertical axis' % args.yaw)
     if args.yaw:                                           # turn the whole model about the vertical axis (positions, normals and joints)
         t = np.radians(args.yaw); Ry = np.array([[np.cos(t), 0, np.sin(t)], [0, 1, 0], [-np.sin(t), 0, np.cos(t)]])
         g['pos'] = g['pos'] @ Ry.T; g['nor'] = g['nor'] @ Ry.T
