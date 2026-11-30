@@ -36,31 +36,44 @@ def pieces(pos, tris):
 
 
 def main():
-    ap = argparse.ArgumentParser(); ap.add_argument('glb', nargs='?', default='data/weapons/weapons.glb'); ap.add_argument('--tex', type=int, default=1024)
+    ap = argparse.ArgumentParser(); ap.add_argument('glb', nargs='?', default='data/weapons/weapons.glb'); ap.add_argument('--tex', type=int, default=1024)   # (no longer used: the texture is rebuilt per weapon)
     a = ap.parse_args()
     pos, nor, uv, tris, img = read_glb(a.glb)
     ps = pieces(pos, tris)
     assert len(ps) == 16, 'expected the 16 pieces of the pack, found %d' % len(ps)
-    def jpeg(im, size):
-        b = io.BytesIO(); im.resize((size, size), Image.LANCZOS).save(b, 'JPEG', quality=86, optimize=True); return b.getvalue()
-    base = jpeg(img, a.tex); emis = jpeg(Image.new('RGB', (8, 8), (0, 0, 0)), 8)
+    def png(im):
+        b = io.BytesIO(); im.save(b, 'PNG', optimize=True); return b.getvalue()
+    atlas = np.asarray(img, dtype=np.float32); AH, AW = atlas.shape[:2]
+    emis = png(Image.new('RGB', (8, 8), (0, 0, 0)))
     for ids, name in NAMES.items():
         ids = ids if isinstance(ids, tuple) else (ids,)
         t = tris[np.concatenate([ps[i] for i in ids])]
-        vs = np.unique(t.ravel()); remap = np.zeros(len(pos), np.uint32); remap[vs] = np.arange(len(vs))
-        P = pos[vs].copy(); lo, hi = P.min(0), P.max(0); size = hi - lo; s = 1.0 / size.max()
+        # The atlas is a patchwork of small flat patches: each triangle gets the average colour of its patch (sampled inside the triangle in the
+        # atlas), written as its own block of texels in a small new texture, so the weapon is crisp at any size (and the file is small).
+        nt = len(t); side = int(np.ceil(np.sqrt(nt))); B = 4
+        tex = np.zeros((side * B, side * B, 3), np.uint8)
+        ws = np.array([[1/3, 1/3, 1/3], [.6, .2, .2], [.2, .6, .2], [.2, .2, .6], [.45, .45, .1], [.1, .45, .45], [.45, .1, .45]], np.float32)
+        P = pos[t].reshape(-1, 3).copy(); N = nor[t].reshape(-1, 3); UV = np.zeros((nt * 3, 2), np.float32)
+        for k in range(nt):
+            q = uv[t[k]]; pts = ws @ q                                         # sample points inside the triangle, uv -> texels
+            xs = np.clip((pts[:, 0] * AW).astype(int), 0, AW - 1); ys = np.clip((pts[:, 1] * AH).astype(int), 0, AH - 1)
+            col = np.median(atlas[ys, xs], axis=0)
+            r, c = divmod(k, side); tex[r * B:(r + 1) * B, c * B:(c + 1) * B] = col.astype(np.uint8)
+            UV[k * 3:k * 3 + 3] = [(c * B + B / 2) / (side * B), (r * B + B / 2) / (side * B)]
+        base = png(Image.fromarray(tex))
+        lo, hi = P.min(0), P.max(0); size = hi - lo; s = 1.0 / size.max()
         P = (P - np.array([(lo[0] + hi[0]) / 2, lo[1], (lo[2] + hi[2]) / 2])) * s
-        index = remap[t].ravel().astype('<u4')
+        index = np.arange(nt * 3, dtype='<u4'); vs = np.arange(nt * 3)
         streams, chunks, off = {}, [], 0
         def add(k, arr, typ, per):
             nonlocal off
             data = np.ascontiguousarray(arr, dtype=typ).tobytes()
             streams[k] = {'type': {'<f4': 'float32', '<u4': 'uint32'}[typ], 'per': per, 'count': len(arr.reshape(-1, per)), 'offset': off, 'length': len(data)}
             chunks.append(data); off += len(data)
-        add('position', P, '<f4', 3); add('normal', nor[vs], '<f4', 3); add('uv', uv[vs], '<f4', 2); add('index', index, '<u4', 3)
+        add('position', P, '<f4', 3); add('normal', N, '<f4', 3); add('uv', UV, '<f4', 2); add('index', index, '<u4', 3)
         textures = {}
         for k, data in (('base', base), ('emissive', emis)):
-            textures[k] = {'mime': 'image/jpeg', 'offset': off, 'length': len(data)}; chunks.append(data); off += len(data)
+            textures[k] = {'mime': 'image/png', 'offset': off, 'length': len(data)}; chunks.append(data); off += len(data)
         header = json.dumps({'format': 'cmf', 'version': 1, 'name': LABEL[name], 'nv': int(len(vs)), 'nt': int(len(t)), 'headTop': round(float(P[:, 1].max()), 4),
                              'bones': [], 'parents': {}, 'joints': {}, 'streams': streams, 'textures': textures,
                              'weapon': {'key': name, 'size': [round(float(v), 4) for v in size]}}, separators=(',', ':')).encode()
