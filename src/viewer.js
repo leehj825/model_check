@@ -295,8 +295,8 @@ const GUNS = {
   shotgun:         { text: 'Shotgun',         len: 0.95, grip: [-0.25, 0.13], two: [0.22, 0.12], clip: 'rifleAimIdle' },
   paintball_gun:   { text: 'Paintball gun',   len: 0.70, grip: [-0.20, 0.30], two: [0.12, 0.43], clip: 'rifleAimIdle' },
   rocket_launcher: { text: 'Rocket launcher', len: 0.90, grip: [-0.04, 0.16], two: [0.12, 0.16], clip: 'rifleAimIdle' },
-  bat:             { text: 'Baseball bat',    len: 0.85, grip: [0, 0.09], stick: true },
-  baton:           { text: 'Nightstick',      len: 0.60, grip: [-0.10, 0.17], stick: true },
+  bat:             { text: 'Baseball bat',    len: 0.85, grip: [0, 0.15], stick: true },
+  baton:           { text: 'Nightstick',      len: 0.60, grip: [-0.10, 0.17], gripX: -0.10, stick: true },
   grenade:         { text: 'Grenade',         len: 0.10, grip: [0, 0.5] },
   smoke_grenade:   { text: 'Smoke grenade',   len: 0.15, grip: [0, 0.5] },
   c4:              { text: 'C4',              len: 0.18, grip: [0, 0.5] },
@@ -304,6 +304,13 @@ const GUNS = {
 for (const [k, g] of Object.entries(GUNS)) HAND_ITEMS.push(['gun_' + k, g.text]);
 const AXE_ROLL = 0;                           // how the axe's blade is turned about its handle: its head faces forward and hangs down
 const handCache = {};
+// where a stick's axis is (the model's x) at the height y, from its vertices: the grip goes there
+function stickCentre(key, y) {
+  const m = USER_PROPS['weapon_' + key]; if (!m) return 0;
+  let sum = 0, n = 0;
+  for (let i = 0; i < m.position.length; i += 3) if (Math.abs(m.position[i + 1] - y) < 0.03) { sum += m.position[i]; n++; }
+  return n ? sum / n : 0;
+}
 function gunObject(key) {
   const m = USER_PROPS['weapon_' + key]; if (!m) return null;
   const geo = new THREE.BufferGeometry();
@@ -338,10 +345,16 @@ function attachHandItems() {
       obj.scale.setScalar(L);
       if (g.stick) {                                            // along +y, tilted up and a little forward as the blades are
         holder.quaternion.set(0.7931, -0.1585 * sg, 0.1425 * sg, 0.5706);
-        obj.position.set(-g.grip[0] * L, -g.grip[1] * L, 0);
-      } else {                                                  // the barrel runs the way the forearm points (the wrist's -y), the top of the gun to the wrist's +z
-        obj.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(-1, 0, 0)));
-        obj.position.set(0, g.grip[0] * L, -g.grip[1] * L);
+        obj.position.set(-(g.gripX ?? stickCentre(gk, g.grip[1])) * L, -g.grip[1] * L, 0);
+      } else {
+        // Held the way the stance aims it: the pose of the clip is sampled, and the weapon is turned in the wrist's own frame so that its barrel points where
+        // the character faces (+z) and its top points up, whatever way the stance has turned the hand; the grip sits in the fist.
+        sample(CLIPS, rig, state.clip, 0); rig.root.updateMatrixWorld(true);
+        const qRoot = new THREE.Quaternion(), qW = new THREE.Quaternion();
+        rig.root.getWorldQuaternion(qRoot); joint.getWorldQuaternion(qW);
+        const qD = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0), new THREE.Vector3(-1, 0, 0)));
+        obj.quaternion.copy(qW.invert().multiply(qRoot.multiply(qD)));
+        obj.position.set(g.grip[0] * L, g.grip[1] * L, 0).applyQuaternion(obj.quaternion).negate();
       }
       holder.position.set(-0.003 * sg, -0.09, -0.002);
       holder.add(obj); joint.add(holder); continue;
