@@ -51,3 +51,16 @@ test('a static .cmf (a prop: no bones, no skin) reads back with its geometry', (
   assert.deepEqual(Array.from(back.position), Array.from(prop.position));
   assert.deepEqual(Array.from(back.index), Array.from(prop.index));
 });
+
+test('the weapons of Smash Town load as static .cmf props, each with a texture and its own size', async () => {
+  const fs = await import('node:fs');
+  const { decodeCmf } = await import('../src/cmf.js');
+  const keys = ['fists', 'bat', 'baton', 'pistol', 'smg', 'shotgun', 'paintball_gun', 'rocket_launcher', 'grenade', 'smoke_grenade', 'c4', 'spike_strip'];
+  for (const k of keys) {
+    const b = fs.readFileSync(new URL(`../data/weapons/${k}.cmf`, import.meta.url));
+    const m = decodeCmf(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength));
+    assert.ok(m.nv > 50 && m.index.length > 100 && m.textures.base, k);
+    let hi = 0; for (let i = 0; i < m.position.length; i += 3) hi = Math.max(hi, Math.abs(m.position[i]), m.position[i + 1], Math.abs(m.position[i + 2]));
+    assert.ok(hi <= 1.0001 && hi > 0.3, k + ' is normalised to a longest side of 1');
+  }
+});

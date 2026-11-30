@@ -174,6 +174,14 @@ def main():
         t = np.radians(args.yaw); Ry = np.array([[np.cos(t), 0, np.sin(t)], [0, 1, 0], [-np.sin(t), 0, np.cos(t)]])
         g['pos'] = g['pos'] @ Ry.T; g['nor'] = g['nor'] @ Ry.T
         g['jpos'] = {k: Ry @ v for k, v in g['jpos'].items()}
+    # a skeleton with joints missing on one side (a hand cut off, some fingers left out): they are put where the other side's are, mirrored about the body's middle
+    mid = g['jpos']['Hips'][0]
+    for nm in list(g['jpos']):
+        for a, b in (('Right', 'Left'), ('Left', 'Right')):
+            if nm.startswith(a):
+                other = b + nm[len(a):]
+                if other not in g['jpos']:
+                    v = np.array(g['jpos'][nm]); v[0] = 2 * mid - v[0]; g['jpos'][other] = v; print('missing joint', other, '(mirrored from', nm + ')')
     # the 15 bones, plus the finger bones when the skeleton has the hand joints
     side_free = lambda n: n.replace('mixamorig:', '').replace('Left', '', 1).replace('Right', '', 1)
     ALL = BONES + FINGER_BONES if any(finger_of(side_free(n)) for n in g['jpos']) else BONES

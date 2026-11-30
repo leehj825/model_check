@@ -84,6 +84,8 @@ export function decodeCmf(buffer) {
   const header = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 12, headerLen)));
   const base = 12 + headerLen;
   const model = { name: header.name, nv: header.nv, nt: header.nt, headTop: header.headTop, bones: header.bones, parents: header.parents, joints: header.joints, textures: {} };
+  if (header.weapon) model.weapon = header.weapon;   // a weapon: how the hands hold it (tools/weapons_to_cmf.py)
+  if (header.parts) { model.parts = header.parts; model.vehicle = header.vehicle; }   // a vehicle: its wheels are parts of the index stream (tools/vehicle_to_cmf.py)
   for (const [name, s] of Object.entries(header.streams)) {
     const Type = ARRAY[s.type];
     model[name] = Type.from(new Type(buffer.slice(base + s.offset, base + s.offset + s.length)));

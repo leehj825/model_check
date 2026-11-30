@@ -76,7 +76,11 @@ let uploads = 0;
 // Custom models kept in the code (data/characters): loaded when the page starts, and listed with the others
 // (smashtown_player.cmf: the hero of the game Smash Town, listed first)
 // (the people of Smash Town, from the game's .glb files: tools/convert_glb.py --cmf)
-const SMASH_TOWN_PEOPLE = { mr_park: 'Mr. Park', donna: 'Donna', bonnie: 'Bonnie', kane: 'Kane', mayor_bigsby: 'Mayor Bigsby', wealthy_bodyguard: 'Wealthy bodyguard', street_brawler: 'Street brawler', civic: 'Civic official', street_pedestrian_female: 'Pedestrian (woman)', street_pedestrian_male: 'Pedestrian (man)', gang0: 'Gang 0', gang1: 'Gang 1', gang2: 'Gang 2', gang3: 'Gang 3', gang4: 'Gang 4' };
+const SMASH_TOWN_PEOPLE = { mr_park: 'Mr. Park', donna: 'Donna', bonnie: 'Bonnie', kane: 'Kane', mayor_bigsby: 'Mayor Bigsby', wealthy_bodyguard: 'Wealthy bodyguard', street_brawler: 'Street brawler', civic: 'Civic official', street_pedestrian_female: 'Pedestrian (woman)', street_pedestrian_male: 'Pedestrian (man)', gang0: 'Gang 0', gang1: 'Gang 1', gang2: 'Gang 2', gang3: 'Gang 3', gang4: 'Gang 4', paramedic: 'Paramedic', firefighter: 'Firefighter', old_pete: 'Old Pete', rosa: 'Rosa', captain_lou: 'Captain Lou', jay: 'Jay', kai: 'Kai', police_officer: 'Police officer', grandma_may: 'Grandma May', mechanic: 'Mechanic', student_girl: 'Student (girl)', taxi_passenger: 'Taxi passenger', hale: 'Deputy Hale', dave: 'Dave', leo: 'Leo', ranger_ted: 'Ranger Ted' };
+// (the vehicles of Smash Town, with their wheels split off as parts: tools/vehicle_to_cmf.py; shown in the Props list)
+const VEHICLES = { sedan: 'Vehicle: sedan', taxi: 'Vehicle: taxi', sports_car: 'Vehicle: sports car', supercar: 'Vehicle: supercar', musclecar: 'Vehicle: muscle car', pickup_truck: 'Vehicle: pickup truck', limo: 'Vehicle: limo', scooter: 'Vehicle: scooter' };
+// (the weapons of Smash Town, one .cmf each, cut from data/weapons/weapons.glb: tools/weapons_to_cmf.py; shown in the Props list)
+const WEAPONS = { fists: 'Weapon: fists', bat: 'Weapon: baseball bat', baton: 'Weapon: nightstick', pistol: 'Weapon: pistol', smg: 'Weapon: SMG', shotgun: 'Weapon: shotgun', paintball_gun: 'Weapon: paintball gun', rocket_launcher: 'Weapon: rocket launcher', grenade: 'Weapon: grenade', smoke_grenade: 'Weapon: smoke grenade', c4: 'Weapon: C4', spike_strip: 'Weapon: spike strip' };
 const BUILT_IN_CMF = ['smashtown_player.cmf', ...Object.keys(SMASH_TOWN_PEOPLE).map(k => k + '.cmf'), 'rogue_cape.cmf'];
 async function loadBuiltIns() {
   for (const file of BUILT_IN_CMF) {
@@ -88,6 +92,26 @@ async function loadBuiltIns() {
       if (!KINDS.includes(key)) KINDS = key === 'smashtown_player' ? [key, ...KINDS] : [...KINDS, key];
     } catch (err) {
       console.warn(`could not load ${file}: ${err.message}`);
+    }
+  }
+  for (const [key, label] of Object.entries(VEHICLES)) {
+    try {
+      const model = decodeCmf(await (await fetch('data/vehicles/' + key + '.cmf')).arrayBuffer());
+      model.name = label;
+      USER_PROPS['vehicle_' + key] = model;
+    } catch (err) {
+      console.warn(`could not load vehicle ${key}: ${err.message}`);
+    }
+  }
+  for (const [key, label] of Object.entries(WEAPONS)) {
+    try {
+      const model = decodeCmf(await (await fetch('data/weapons/' + key + '.cmf')).arrayBuffer());
+      model.name = label;
+      USER_PROPS['weapon_' + key] = model;
+      const w = model.weapon, g = GUNS[key];
+      if (w && g && !g.stick && w.grip) { g.len = w.len; g.grip = w.grip; if (w.two) g.two = w.two; }   // how this model is held (the guns lie at an angle on the sheet: tools/weapons_to_cmf.py turns them straight)
+    } catch (err) {
+      console.warn(`could not load weapon ${key}: ${err.message}`);
     }
   }
   renderKinds();
@@ -264,8 +288,41 @@ function applyMeshEdits() {
 // its length along +y. They ride on the wrist joints (so they follow the clips) and are held as the Claymation game holds them: the
 // right hand tilted so the blade stands up and a little forward, the left hand the mirror of it, a shield on the arm with its face out.
 const HAND_ITEMS = [['sword', 'Sword'], ['dagger', 'Dagger'], ['axe', 'Axe'], ['staff', 'Crystal staff'], ['hammer', 'Hammer'], ['shield', 'Shield'], ['bag', 'Bag']];
+// The Smash Town weapons (data/weapons/*.cmf, longest side 1, barrel/blade along +x for the guns and +y for the sticks). `len` is the real length in metres,
+// `grip` the point that sits in the fist (in the model's own units), `two` the other hand's grip on the weapon (a two-handed weapon is held with both:
+// it takes both hands and the clip is switched to a rifle stance, in which the left hand reaches the front of the weapon).
+const GUNS = {
+  pistol:          { text: 'Pistol',          len: 0.20, grip: [-0.30, 0.32], clip: 'pistolIdle' },
+  smg:             { text: 'SMG',             len: 0.38, grip: [-0.07, 0.42], two: [0.26, 0.55], clip: 'rifleAimIdle' },
+  shotgun:         { text: 'Shotgun',         len: 0.95, grip: [-0.25, 0.13], two: [0.22, 0.12], clip: 'rifleAimIdle' },
+  paintball_gun:   { text: 'Paintball gun',   len: 0.70, grip: [-0.20, 0.30], two: [0.12, 0.43], clip: 'rifleAimIdle' },
+  rocket_launcher: { text: 'Rocket launcher', len: 0.90, grip: [-0.04, 0.16], two: [0.12, 0.16], clip: 'rifleAimIdle' },
+  bat:             { text: 'Baseball bat',    len: 0.85, grip: [0, 0.15], stick: true },
+  baton:           { text: 'Nightstick',      len: 0.60, grip: [-0.10, 0.17], gripX: -0.10, stick: true },
+  grenade:         { text: 'Grenade',         len: 0.10, grip: [0, 0.5] },
+  smoke_grenade:   { text: 'Smoke grenade',   len: 0.15, grip: [0, 0.5] },
+  c4:              { text: 'C4',              len: 0.18, grip: [0, 0.5] },
+};
+for (const [k, g] of Object.entries(GUNS)) HAND_ITEMS.push(['gun_' + k, g.text]);
 const AXE_ROLL = 0;                           // how the axe's blade is turned about its handle: its head faces forward and hangs down
 const handCache = {};
+// where a stick's axis is (the model's x) at the height y, from its vertices: the grip goes there
+function stickCentre(key, y) {
+  const m = USER_PROPS['weapon_' + key]; if (!m) return 0;
+  let sum = 0, n = 0;
+  for (let i = 0; i < m.position.length; i += 3) if (Math.abs(m.position[i + 1] - y) < 0.03) { sum += m.position[i]; n++; }
+  return n ? sum / n : 0;
+}
+function gunObject(key) {
+  const m = USER_PROPS['weapon_' + key]; if (!m) return null;
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(m.position), 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(m.normal), 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(m.uv), 2));
+  geo.setIndex(new THREE.BufferAttribute(new Uint32Array(m.index), 1));
+  const t = handTexture(m.textures.base);
+  return new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: t, roughness: 0.8, metalness: 0.1, side: THREE.DoubleSide }));
+}
 function handObject(key) {
   const name = 'weapon_' + key, char = handCache[key] || (handCache[key] = decode(DATA[name], name));
   const geo = new THREE.BufferGeometry();
@@ -279,11 +336,60 @@ function handObject(key) {
 const handTextures = {};
 function handTexture(src) { return handTextures[src] || (handTextures[src] = (() => { const t = new THREE.TextureLoader().load(src); t.flipY = false; t.encoding = THREE.sRGBEncoding; return t; })()); }
 
+// Each frame: a gun lies along the way the character aims: from the middle of the shoulders to the middle of the hands, level (the stance turns the body, so the way the
+// character faces is not the way the arms point), its top up; held in one hand the grip is in the fist, in two the middle of the two grips is between the hands.
+const _p = { R: new THREE.Vector3(), L: new THREE.Vector3(), sR: new THREE.Vector3(), sL: new THREE.Vector3() };
+globalThis.__modelCheck = { rig: () => rig, state: () => state, camera: () => camera };   // (for tests and debugging)
+function placeGuns() {
+  if (!rig || !rig.guns || !rig.j) return;
+  rig.root.updateMatrixWorld(true);
+  const hand = (j, out) => rig.root.worldToLocal(j.localToWorld(out.set(-0.003, -0.09, -0.002)));
+  const at = (j, out) => rig.root.worldToLocal(j.getWorldPosition(out));
+  hand(rig.j.wrR, _p.R);
+  // the supporting hand is open: its palm (where the gun rests) is further down the hand than the middle of a fist
+  if (rig.j.wrL) rig.root.worldToLocal(rig.j.wrL.localToWorld(_p.L.set(-0.003, -0.15, -0.002))); else _p.L.copy(_p.R);
+  at(rig.j.shR, _p.sR); at(rig.j.shL, _p.sL);
+  const aim = _p.R.clone().add(_p.L).multiplyScalar(0.5).sub(_p.sR.clone().add(_p.sL).multiplyScalar(0.5));
+  const X = new THREE.Vector3(aim.x, 0, aim.z);
+  if (X.lengthSq() < 1e-4) X.set(0, 0, 1);
+  X.normalize();
+  // The gun rests on the supporting hand: the barrel points from the grip hand over the other hand, when that is a way the arms aim (the hands close together and the
+  // line between them within about 70 degrees of the aim); otherwise it points the way the arms aim.
+  const d = _p.L.clone().sub(_p.R), dh = Math.hypot(d.x, d.z);
+  const twoHanded = rig.guns.some(q => q.g.two);   // a two-handed gun always lies along the line to the supporting hand (the stance puts that hand out to the side)
+  if (d.length() > 0.12 && dh > 0.05 && (twoHanded || (d.x * X.x + d.z * X.z) / dh > 0.3)) X.copy(d).normalize();
+  const Y = new THREE.Vector3(0, 1, 0); Y.addScaledVector(X, -Y.dot(X)).normalize();
+  const Z = new THREE.Vector3().crossVectors(X, Y);
+  const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(X, Y, Z));
+  for (const { obj, g, L, side } of rig.guns) {
+    obj.quaternion.copy(q);
+    const two = g.two && rig.j.wrL;
+    const grip = two ? new THREE.Vector3((g.grip[0] + g.two[0]) / 2, (g.grip[1] + g.two[1]) / 2, 0) : new THREE.Vector3(g.grip[0], g.grip[1], 0);
+    const at0 = two ? _p.R.clone().add(_p.L).multiplyScalar(0.5) : (side === 'R' ? _p.R : _p.L);
+    obj.position.copy(at0).sub(grip.multiplyScalar(L).applyQuaternion(q));
+    if (two) obj.position.y += 0.05;     // it rests on top of the supporting hand, not level with it
+  }
+}
+
 function attachHandItems() {
   if (!rig || !rig.j || rig.static) return;
   for (const side of ['R', 'L']) {
     const key = state.hands[side], joint = rig.j['wr' + side];
     if (!key || !joint) continue;
+    if (key.startsWith('gun_')) {                               // a Smash Town weapon: the grip in the fist, the barrel forward (+z), or a stick standing up
+      const gk = key.slice(4), g = GUNS[gk], obj = gunObject(gk); if (!obj) continue;
+      const holder = new THREE.Group(), sg = side === 'R' ? 1 : -1, L = g.len;
+      obj.scale.setScalar(L);
+      if (g.stick) {                                            // along +y, tilted up and a little forward as the blades are
+        holder.quaternion.set(0.7931, -0.1585 * sg, 0.1425 * sg, 0.5706);
+        obj.position.set(-(g.gripX ?? stickCentre(gk, g.grip[1])) * L, -g.grip[1] * L, 0);
+      } else {
+        // A gun is not fixed to the wrist: each frame it is laid along the way the stance aims (placeGuns), so it follows a run as well as a pose held still.
+        (rig.guns ||= []).push({ obj, g, L, side }); rig.root.add(obj); continue;
+      }
+      holder.position.set(-0.003 * sg, -0.09, -0.002);
+      holder.add(obj); joint.add(holder); continue;
+    }
     const mesh = handObject(key), holder = new THREE.Group(), sg = side === 'R' ? 1 : -1;
     // The model's side of the body: the right hand is at -x, the left at +x, so 'out' is -sg.
     if (key === 'shield') {                                     // strapped to the outside of the arm, its face out and its top up
@@ -314,7 +420,7 @@ function rebuild() {
   } else {
     useClips(state.mode === 'mesh' ? 'nexus' : (preset.clips || 'nexus'));
     if (state.mode === 'mesh') rig = buildMeshRig();
-    else if (state.mode === 'props') rig = USER_PROPS[state.prop] ? buildPropFromModel(USER_PROPS[state.prop], state.prop) : buildProp(state.prop);
+    else if (state.mode === 'props') rig = USER_PROPS[state.prop] ? buildPropFromModel(USER_PROPS[state.prop], state.prop, !!USER_PROPS[state.prop].vehicle || state.prop.startsWith('weapon_')) : buildProp(state.prop);
     else if (preset.creature) { rig = buildCreature(preset.creature); rig.creature = true; }
     else if (preset.own) { const c = buildCreature2(preset.own, preset.variant); rig = { root: c.group, own: c, t: 0, creature: true }; }
     else if (preset.builder) rig = buildBuilt(preset.builder, BUILDERS[preset.builder].deform ? state.edits : state.figure);
@@ -365,6 +471,7 @@ function pose(dt) {
   else state.t = Math.min(state.t, c.d);
   for (const b of rig.bones || BONES) rig.j[b].quaternion.identity();
   sample(CLIPS, rig, state.clip, state.t);
+  placeGuns();
   undoAPose(rig);
   for (const side of ['R', 'L']) if (hasFingers(rig, side)) applyHand(rig, side, state.fingers[side]);   // the finger joints (a model that has them): the chosen hand pose
 }
@@ -384,7 +491,14 @@ function renderHands() {
     const row = document.createElement('div'); row.className = 'chips';
     const name = document.createElement('span'); name.className = 'note'; name.textContent = label + ': '; row.append(name);
     row.append(chip('None', !state.hands[side], () => { state.hands[side] = ''; rebuild(); renderHands(); }));
-    for (const [k, text] of HAND_ITEMS) row.append(chip(text, state.hands[side] === k, () => { state.hands[side] = k; rebuild(); renderHands(); }));
+    for (const [k, text] of HAND_ITEMS) row.append(chip(text, state.hands[side] === k, () => {
+      const g = k.startsWith('gun_') ? GUNS[k.slice(4)] : null, other = side === 'R' ? 'L' : 'R';
+      if (g && g.two) { state.hands.R = k; state.hands.L = ''; }              // held in both hands: the weapon rides on the right, the left reaches for its front
+      else { state.hands[side] = k; if (g && g.clip && state.hands[other] && state.hands[other].startsWith('gun_')) state.hands[other] = ''; }
+      const want = g ? (g.clip || (g.stick ? 'idle' : null)) : null;
+      if (want && CLIP_NAMES.includes(want)) { state.clip = want; state.t = 0; }
+      rebuild(); renderHands(); updateInfo();
+    }));
     box.append(row);
   }
 }
@@ -647,7 +761,8 @@ function updateInfo() {
   else if (state.mode === 'props') mid = '';
   else if (state.mode === 'figure' && (PRESETS[state.preset].creature || PRESETS[state.preset].own)) mid = state.playing ? 'move' : 'idle';
   const time = state.mode === 'ships' ? '' : `${state.t.toFixed(2)} / ${c ? c.d.toFixed(2) : '0'} s`;
-  $('info').textContent = [label, mid, time].filter(Boolean).join(' · ');
+  const guns = rig && rig.guns && rig.guns.length ? 'guns v8' : '';   // (which version of the gun placement this is: so a screenshot shows what it ran)
+  $('info').textContent = [label, mid, time, guns].filter(Boolean).join(' · ');
   if (c) { $('scrub').max = c.d; $('scrub').value = Math.min(state.t, c.d); }
   $('play').textContent = state.playing ? '❚❚ Pause' : '▶ Play';
 }
