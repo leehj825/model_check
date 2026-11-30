@@ -21,6 +21,13 @@ LABEL = {'pistol': 'Weapon: pistol', 'fists': 'Weapon: fists', 'bat': 'Weapon: b
 # The pieces that lie at an angle on the sheet are straightened about z: the long axis (butt to muzzle, handle to tip) is turned onto +x (a long gun, like
 # the other guns) or +y (a stick, like the other hand items).
 STRAIGHT = {'shotgun': 'x', 'bat': 'y', 'baton': 'y'}
+# The guns are also turned about the vertical axis (the pieces lie at 35-50 degrees to the sheet): their barrel is turned onto +x.
+YAWED = ('pistol', 'smg', 'shotgun', 'paintball_gun', 'rocket_launcher')
+# How each weapon is held: its length in metres and the point(s) the hands hold it by, as read off the straightened model's side view (x along the barrel, y up, in units
+# of its longest side, x from its middle, y from its bottom). `two` is the supporting hand's grip of a two-handed weapon. The game and the viewer read these from the header.
+HELD = {'pistol': (0.20, (-0.30, 0.32), None), 'smg': (0.38, (-0.07, 0.42), (0.26, 0.55)), 'shotgun': (0.95, (-0.25, 0.13), (0.22, 0.12)),
+        'paintball_gun': (0.70, (-0.20, 0.30), (0.12, 0.43)), 'rocket_launcher': (0.90, (-0.04, 0.16), (0.12, 0.16)),
+        'grenade': (0.10, (0.0, 0.5), None), 'bat': (0.85, (0.0, 0.15), None), 'baton': (0.60, (-0.10, 0.17), None)}
 
 
 def straighten(P, N, axis):
@@ -77,9 +84,24 @@ def main():
             r, c = divmod(k, side); tex[r * B:(r + 1) * B, c * B:(c + 1) * B] = col.astype(np.uint8)
             UV[k * 3:k * 3 + 3] = [(c * B + B / 2) / (side * B), (r * B + B / 2) / (side * B)]
         base = png(Image.fromarray(tex))
+        held = HELD.get(name)
+        grips = [list(held[1]), list(held[2])] if held and held[2] else ([list(held[1])] if held else [])
         if name in STRAIGHT: P, N = straighten(P, N, STRAIGHT[name])
         lo, hi = P.min(0), P.max(0); size = hi - lo; s = 1.0 / size.max()
-        P = (P - np.array([(lo[0] + hi[0]) / 2, lo[1], (lo[2] + hi[2]) / 2])) * s
+        c0 = np.array([(lo[0] + hi[0]) / 2, lo[1], (lo[2] + hi[2]) / 2])
+        if name in YAWED:
+            # the grips were read off the side view of the model as it lies on the sheet: on the barrel axis, whose depth follows from its angle
+            xz = P[:, [0, 2]] - P[:, [0, 2]].mean(0); w, v = np.linalg.eigh(np.cov(xz.T)); ax = v[:, 1] if v[0, 1] >= 0 else -v[:, 1]
+            a = np.arctan2(ax[1], ax[0]); ca, sa = np.cos(a), np.sin(a)
+            def yaw(A):
+                A = A.copy(); x, z = A[:, 0].copy(), A[:, 2].copy(); A[:, 0] = x * ca + z * sa; A[:, 2] = -x * sa + z * ca; return A
+            P0 = (P - c0) * s
+            gp = np.array([[g[0], g[1], g[0] * np.tan(a)] for g in grips], np.float32)
+            Pr = yaw(P0); N = yaw(N); gr = yaw(gp)
+            lo, hi = Pr.min(0), Pr.max(0); s2 = 1.0 / (hi - lo).max(); c2 = np.array([(lo[0] + hi[0]) / 2, lo[1], (lo[2] + hi[2]) / 2])
+            P = (Pr - c2) * s2; grips = [[float(((g - c2) * s2)[0]), float(((g - c2) * s2)[1])] for g in gr]
+        else:
+            P = (P - c0) * s
         index = np.arange(nt * 3, dtype='<u4'); vs = np.arange(nt * 3)
         streams, chunks, off = {}, [], 0
         def add(k, arr, typ, per):
@@ -93,7 +115,7 @@ def main():
             textures[k] = {'mime': 'image/png', 'offset': off, 'length': len(data)}; chunks.append(data); off += len(data)
         header = json.dumps({'format': 'cmf', 'version': 1, 'name': LABEL[name], 'nv': int(len(vs)), 'nt': int(len(t)), 'headTop': round(float(P[:, 1].max()), 4),
                              'bones': [], 'parents': {}, 'joints': {}, 'streams': streams, 'textures': textures,
-                             'weapon': {'key': name, 'size': [round(float(v), 4) for v in size]}}, separators=(',', ':')).encode()
+                             'weapon': {'key': name, 'size': [round(float(v), 4) for v in size], **({'len': held[0], 'grip': [round(v, 4) for v in grips[0]], **({'two': [round(v, 4) for v in grips[1]]} if len(grips) > 1 else {})} if held else {})}}, separators=(',', ':')).encode()
         out = 'data/weapons/%s.cmf' % name
         with open(out, 'wb') as f:
             f.write(b'CMF1' + struct.pack('<II', 1, len(header)) + header)

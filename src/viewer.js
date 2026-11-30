@@ -108,6 +108,8 @@ async function loadBuiltIns() {
       const model = decodeCmf(await (await fetch('data/weapons/' + key + '.cmf')).arrayBuffer());
       model.name = label;
       USER_PROPS['weapon_' + key] = model;
+      const w = model.weapon, g = GUNS[key];
+      if (w && g && !g.stick && w.grip) { g.len = w.len; g.grip = w.grip; if (w.two) g.two = w.two; }   // how this model is held (the guns lie at an angle on the sheet: tools/weapons_to_cmf.py turns them straight)
     } catch (err) {
       console.warn(`could not load weapon ${key}: ${err.message}`);
     }
@@ -759,7 +761,7 @@ function updateInfo() {
   else if (state.mode === 'props') mid = '';
   else if (state.mode === 'figure' && (PRESETS[state.preset].creature || PRESETS[state.preset].own)) mid = state.playing ? 'move' : 'idle';
   const time = state.mode === 'ships' ? '' : `${state.t.toFixed(2)} / ${c ? c.d.toFixed(2) : '0'} s`;
-  const guns = rig && rig.guns && rig.guns.length ? 'guns v7' : '';   // (which version of the gun placement this is: so a screenshot shows what it ran)
+  const guns = rig && rig.guns && rig.guns.length ? 'guns v8' : '';   // (which version of the gun placement this is: so a screenshot shows what it ran)
   $('info').textContent = [label, mid, time, guns].filter(Boolean).join(' · ');
   if (c) { $('scrub').max = c.d; $('scrub').value = Math.min(state.t, c.d); }
   $('play').textContent = state.playing ? '❚❚ Pause' : '▶ Play';
