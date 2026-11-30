@@ -756,7 +756,8 @@ function updateInfo() {
   else if (state.mode === 'props') mid = '';
   else if (state.mode === 'figure' && (PRESETS[state.preset].creature || PRESETS[state.preset].own)) mid = state.playing ? 'move' : 'idle';
   const time = state.mode === 'ships' ? '' : `${state.t.toFixed(2)} / ${c ? c.d.toFixed(2) : '0'} s`;
-  $('info').textContent = [label, mid, time].filter(Boolean).join(' · ');
+  const guns = rig && rig.guns && rig.guns.length ? 'guns v5' : '';   // (which version of the gun placement this is: so a screenshot shows what it ran)
+  $('info').textContent = [label, mid, time, guns].filter(Boolean).join(' · ');
   if (c) { $('scrub').max = c.d; $('scrub').value = Math.min(state.t, c.d); }
   $('play').textContent = state.playing ? '❚❚ Pause' : '▶ Play';
 }
