@@ -165,7 +165,12 @@ def main():
     ap.add_argument('--coat-legs', action='store_true', help='the coat in front of and between the legs (below the hips) is shared equally by both legs, so it does not pass through one')
     ap.add_argument('--coat-hug', type=float, default=0.7, help='how close the coat comes to the legs (0 = touching, 1 = unchanged)')
     ap.add_argument('--yaw', type=float, default=0, help='degrees to turn the model about the vertical axis first (for a model that faces +x)')
-    ap.add_argument('--arm-radius', type=float, default=0.08, help='metres: a vertex further than this from the bone line of an arm (shoulder, elbow, wrist, fingers) loses that arm\'s weight (fading out over another 4 cm) and keeps the weight of the body/leg instead, so clothes that touch the hand (shorts, a coat, a bag) do not follow it; 0 = off')
+    ap.add_argument('--stray', type=float, default=0.55, help='a vertex whose forearm, wrist and finger weights together are below this loses them (the stray weight a hand leaves on a coat or trousers it touches in the bind pose); 0 = off')
+    ap.add_argument('--rigid-skirt', action='store_true', help='anything that hangs outside the legs (a coat\'s skirt) follows the hips, not the two legs')
+    ap.add_argument('--skirt', type=float, default=0.12, help='metres from the leg bones beyond which --rigid-skirt applies')
+    ap.add_argument('--waist-legs', action='store_true', help='vertices above the hip joint follow the hips, not the thighs (a coat over the waist does not tear as the legs open)')
+    ap.add_argument('--no-cut-bridges', dest='cut_bridges', action='store_false', help='keep the triangles that join a hand or forearm to the body (where a hand touches the coat or trousers in the bind pose they are removed, or they would stretch into a sheet when the arm moves)')
+    ap.add_argument('--arm-radius', type=float, default=0.065, help='metres: the radius of the hand (the forearm is 1.3 times, the upper arm 1.5): an arm keeps its weight only inside a sleeve\'s width of its bone line, so clothes that touch the hand (shorts, a coat, a bag) do not follow it; 0 = off')
     ap.add_argument('--rigid', action='store_true', help='hard skin weights: every vertex follows only its one strongest bone (the fingers go to the wrist), so each part '
                     '(upper arm, forearm, hand, thigh, shin, foot, torso, head) bends on its own and never drags a neighbouring part')
     args = ap.parse_args()
@@ -207,21 +212,36 @@ def main():
         if not acc: acc = {ALL.index('hips'): 1.0}
         for k, (b, w) in enumerate(sorted(acc.items(), key=lambda e: -e[1])[:4]): si[v, k] = b; sw[v, k] = w
     sw /= np.maximum(sw.sum(1, keepdims=True), 1e-9)
+    if args.stray > 0:
+        # Stray weights: a hand resting on the thigh or in a pocket in the bind pose leaves a little thumb or finger weight (10-40%) on the coat or trousers beside it, which then
+        # stretch toward the hand. A vertex that is mostly the body's (the forearm, wrist and finger weights together below --stray) loses them.
+        distal = {ALL.index(b) for b in ALL if (b[:2] in ('el', 'wr') and b[-1] in 'LR') or b in FINGER_BONES}
+        stripped = 0
+        for v in range(len(pos)):
+            aw = sum(sw[v, k] for k in range(4) if int(si[v, k]) in distal)
+            if 0 < aw < args.stray:
+                for k in range(4):
+                    if int(si[v, k]) in distal: sw[v, k] = 0
+                if sw[v].sum() < 1e-6: sw[v, 0] = 1.0; si[v, 0] = ALL.index('hips')
+                stripped += 1
+        sw /= np.maximum(sw.sum(1, keepdims=True), 1e-9)
+        print('stray forearm/hand weights removed from %d vertices that are mostly the body\'s' % stripped)
     if args.arm_radius > 0:
-        # Clothes that touch the hand in the bind pose (shorts, a long coat, a bag) are weighted to the arm by the auto-rigger and are dragged by it: an arm only moves what is
-        # near its own bone line.
-        jp = g['jpos']; r0, r1 = args.arm_radius, args.arm_radius + 0.04
+        # Clothes that touch the hand in the bind pose (shorts, a long coat, a bag, a pocket) are weighted to the arm by the auto-rigger and are dragged by it. An arm keeps its
+        # weight only on vertices inside a sleeve's width of its own bone line (upper arm 1.5, forearm 1.3 and hand 1.0 times --arm-radius), fading out over 2.5 cm.
+        jp = g['jpos']; R = args.arm_radius
         def seg(P, A, B):
             d = B - A; t = np.clip(((P - A) @ d) / max(d @ d, 1e-12), 0, 1)
             return np.linalg.norm(P - (A + t[:, None] * d), axis=1)
+        J_ = lambda k: np.array(jp[k]) if k in jp else None
         hipsY = jp['Hips'][1]
         cut = 0
         for side, nm in (('L', 'Left'), ('R', 'Right')):
-            pts = [jp[nm + 'Arm'], jp[nm + 'ForeArm'], jp[nm + 'Hand']]
+            pts = [J_(nm + 'Arm'), J_(nm + 'ForeArm'), J_(nm + 'Hand')]
             tips = [np.array(v) for k, v in jp.items() if k.startswith(nm + 'Hand') and k.endswith('3')]
             if tips: pts.append(max(tips, key=lambda v: np.linalg.norm(v - pts[2])))
-            d = np.min([seg(pos, np.array(pts[i]), np.array(pts[i + 1])) for i in range(len(pts) - 1)], axis=0)
-            f = np.clip(1 - (d - r0) / (r1 - r0), 0, 1)
+            radii = [1.5 * R, 1.3 * R] + [R] * (len(pts) - 2)
+            f = np.max([np.clip(1 - (seg(pos, pts[i], pts[i + 1]) - radii[i]) / 0.025, 0, 1) for i in range(len(pts) - 1)], axis=0)
             armset = {ALL.index(b) for b in (['sh' + side, 'el' + side, 'wr' + side] + [x for x in FINGER_BONES if x[-2] == side]) if b in ALL}
             for v in np.where(f < 1)[0]:
                 lost = 0.0
@@ -234,7 +254,64 @@ def main():
                     b = 'torso' if y > hipsY + 0.1 else 'hips' if y > hipsY - 0.05 else ('hipL' if x > 0 else 'hipR')
                     si[v, 0] = ALL.index(b); sw[v, 0] = 1.0
         sw /= np.maximum(sw.sum(1, keepdims=True), 1e-9)
-        print('arm weights cut from %d vertices (further than %.0f cm from the arm)' % (cut, args.arm_radius * 100))
+        print('arm weights cut from %d vertices (outside a sleeve\'s width of the arm)' % cut)
+    if args.waist_legs:
+        # Weights to a leg on vertices above the hip joint (a coat or shirt over the waist) make them swing with the thigh and tear a sheet as the legs open: they follow the hips
+        # instead, over 10 cm above the hip joint.
+        hipY = jp_hips = g['jpos']['Hips'][1] if 'Hips' in g['jpos'] else None
+        if hipY is not None:
+            legset = {ALL.index(b) for b in ('hipL', 'hipR', 'kneeL', 'kneeR', 'ankL', 'ankR')}
+            hips = ALL.index('hips'); moved = 0
+            for v in range(len(pos)):
+                f = float(np.clip(1 - (pos[v][1] - hipY) / 0.10, 0, 1))
+                if f >= 1: continue
+                lost = 0.0
+                for k in range(4):
+                    if sw[v, k] > 0 and int(si[v, k]) in legset: lost += sw[v, k] * (1 - f); sw[v, k] *= f
+                if lost <= 0: continue
+                moved += 1
+                k = [kk for kk in range(4) if int(si[v, kk]) == hips and sw[v, kk] > 0]
+                if k: sw[v, k[0]] += lost
+                else:
+                    kk = int(np.argmin(sw[v])); si[v, kk] = hips; sw[v, kk] = lost
+            sw /= np.maximum(sw.sum(1, keepdims=True), 1e-9)
+            print('leg weights moved to the hips on %d vertices above the hip joint' % moved)
+    if args.rigid_skirt:
+        # A coat's skirt (anything that hangs outside the legs) follows the hips as one piece instead of the two legs, so it is not torn into a sheet when the legs open.
+        jpd = g['jpos']
+        def seg2(P, A, B):
+            d = B - A; t = np.clip(((P - A) @ d) / max(d @ d, 1e-12), 0, 1)
+            return np.linalg.norm(P - (A + t[:, None] * d), axis=1)
+        dl = np.full(len(pos), np.inf)
+        for nm in ('Left', 'Right'):
+            for a_, b_ in ((nm + 'UpLeg', nm + 'Leg'), (nm + 'Leg', nm + 'Foot')):
+                if a_ in jpd and b_ in jpd: dl = np.minimum(dl, seg2(pos, np.array(jpd[a_]), np.array(jpd[b_])))
+        legset = {ALL.index(b) for b in ('hipL', 'hipR', 'kneeL', 'kneeR', 'ankL', 'ankR')}; hips = ALL.index('hips'); moved = 0
+        for v in np.where(dl > args.skirt)[0]:
+            f = float(np.clip(1 - (dl[v] - args.skirt) / 0.04, 0, 1))      # 1 keeps the leg weights, 0 moves them all to the hips
+            lost = 0.0
+            for k in range(4):
+                if sw[v, k] > 0 and int(si[v, k]) in legset: lost += sw[v, k] * (1 - f); sw[v, k] *= f
+            if lost <= 0: continue
+            moved += 1
+            k = [kk for kk in range(4) if int(si[v, kk]) == hips and sw[v, kk] > 0]
+            if k: sw[v, k[0]] += lost
+            else:
+                kk = int(np.argmin(sw[v])); si[v, kk] = hips; sw[v, kk] = lost
+        sw /= np.maximum(sw.sum(1, keepdims=True), 1e-9)
+        print('skirt: leg weights moved to the hips on %d vertices (further than %.0f cm from the legs)' % (moved, args.skirt * 100))
+    if args.cut_bridges:
+        # Where a hand (or forearm) touches the body in the bind pose, the mesh is fused there: triangles that join a hand/forearm vertex to a body vertex would be stretched into
+        # a sheet whenever the arm moves. They are removed (the shoulder stays joined to the torso).
+        distal = {ALL.index(b) for b in ALL if (b[:2] in ('el', 'wr') and b[-1] in 'LR') or b in FINGER_BONES}
+        shoulder = {ALL.index(b) for b in ('shL', 'shR')}
+        dom = np.array([int(si[v][int(np.argmax(sw[v]))]) for v in range(len(pos))])
+        cls = np.where(np.isin(dom, list(distal)), 1, np.where(np.isin(dom, list(shoulder)), 2, 0))   # 1 forearm/hand, 2 shoulder, 0 the rest of the body
+        tri = np.asarray(idx).reshape(-1, 3)
+        c = cls[tri]
+        bad = (c == 1).any(axis=1) & (c == 0).any(axis=1)
+        print('triangles joining a hand or forearm to the body removed: %d of %d' % (int(bad.sum()), len(tri)))
+        idx = tri[~bad].ravel().astype(np.asarray(idx).dtype)
     if args.rigid:
         # Hard weights. The finger joints are folded into the wrist first, so a hand moves as one piece; then each vertex keeps only
         # the bone with the largest summed weight, at weight 1. Done before the arms and legs are straightened below, so those turns
