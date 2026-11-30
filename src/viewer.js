@@ -351,7 +351,8 @@ function placeGuns() {
   // The gun rests on the supporting hand: the barrel points from the grip hand over the other hand, when that is a way the arms aim (the hands close together and the
   // line between them within about 70 degrees of the aim); otherwise it points the way the arms aim.
   const d = _p.L.clone().sub(_p.R), dh = Math.hypot(d.x, d.z);
-  if (d.length() > 0.12 && dh > 0.05 && (d.x * X.x + d.z * X.z) / dh > 0.3) X.copy(d).normalize();
+  const twoHanded = rig.guns.some(q => q.g.two);   // a two-handed gun always lies along the line to the supporting hand (the stance puts that hand out to the side)
+  if (d.length() > 0.12 && dh > 0.05 && (twoHanded || (d.x * X.x + d.z * X.z) / dh > 0.3)) X.copy(d).normalize();
   const Y = new THREE.Vector3(0, 1, 0); Y.addScaledVector(X, -Y.dot(X)).normalize();
   const Z = new THREE.Vector3().crossVectors(X, Y);
   const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(X, Y, Z));
