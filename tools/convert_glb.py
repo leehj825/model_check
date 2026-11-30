@@ -165,6 +165,7 @@ def main():
     ap.add_argument('--coat-legs', action='store_true', help='the coat in front of and between the legs (below the hips) is shared equally by both legs, so it does not pass through one')
     ap.add_argument('--coat-hug', type=float, default=0.7, help='how close the coat comes to the legs (0 = touching, 1 = unchanged)')
     ap.add_argument('--yaw', type=float, default=0, help='degrees to turn the model about the vertical axis first (for a model that faces +x)')
+    ap.add_argument('--arm-radius', type=float, default=0.08, help='metres: a vertex further than this from the bone line of an arm (shoulder, elbow, wrist, fingers) loses that arm\'s weight (fading out over another 4 cm) and keeps the weight of the body/leg instead, so clothes that touch the hand (shorts, a coat, a bag) do not follow it; 0 = off')
     ap.add_argument('--rigid', action='store_true', help='hard skin weights: every vertex follows only its one strongest bone (the fingers go to the wrist), so each part '
                     '(upper arm, forearm, hand, thigh, shin, foot, torso, head) bends on its own and never drags a neighbouring part')
     args = ap.parse_args()
@@ -206,6 +207,34 @@ def main():
         if not acc: acc = {ALL.index('hips'): 1.0}
         for k, (b, w) in enumerate(sorted(acc.items(), key=lambda e: -e[1])[:4]): si[v, k] = b; sw[v, k] = w
     sw /= np.maximum(sw.sum(1, keepdims=True), 1e-9)
+    if args.arm_radius > 0:
+        # Clothes that touch the hand in the bind pose (shorts, a long coat, a bag) are weighted to the arm by the auto-rigger and are dragged by it: an arm only moves what is
+        # near its own bone line.
+        jp = g['jpos']; r0, r1 = args.arm_radius, args.arm_radius + 0.04
+        def seg(P, A, B):
+            d = B - A; t = np.clip(((P - A) @ d) / max(d @ d, 1e-12), 0, 1)
+            return np.linalg.norm(P - (A + t[:, None] * d), axis=1)
+        hipsY = jp['Hips'][1]
+        cut = 0
+        for side, nm in (('L', 'Left'), ('R', 'Right')):
+            pts = [jp[nm + 'Arm'], jp[nm + 'ForeArm'], jp[nm + 'Hand']]
+            tips = [np.array(v) for k, v in jp.items() if k.startswith(nm + 'Hand') and k.endswith('3')]
+            if tips: pts.append(max(tips, key=lambda v: np.linalg.norm(v - pts[2])))
+            d = np.min([seg(pos, np.array(pts[i]), np.array(pts[i + 1])) for i in range(len(pts) - 1)], axis=0)
+            f = np.clip(1 - (d - r0) / (r1 - r0), 0, 1)
+            armset = {ALL.index(b) for b in (['sh' + side, 'el' + side, 'wr' + side] + [x for x in FINGER_BONES if x[-2] == side]) if b in ALL}
+            for v in np.where(f < 1)[0]:
+                lost = 0.0
+                for k in range(4):
+                    if sw[v, k] > 0 and int(si[v, k]) in armset: lost += sw[v, k] * (1 - f[v]); sw[v, k] *= f[v]
+                if lost <= 0: continue
+                cut += 1
+                if sw[v].sum() < 1e-6:                       # nothing else held it: the body part it is on
+                    y, x = pos[v][1], pos[v][0]
+                    b = 'torso' if y > hipsY + 0.1 else 'hips' if y > hipsY - 0.05 else ('hipL' if x > 0 else 'hipR')
+                    si[v, 0] = ALL.index(b); sw[v, 0] = 1.0
+        sw /= np.maximum(sw.sum(1, keepdims=True), 1e-9)
+        print('arm weights cut from %d vertices (further than %.0f cm from the arm)' % (cut, args.arm_radius * 100))
     if args.rigid:
         # Hard weights. The finger joints are folded into the wrist first, so a hand moves as one piece; then each vertex keeps only
         # the bone with the largest summed weight, at weight 1. Done before the arms and legs are straightened below, so those turns
