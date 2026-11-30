@@ -165,9 +165,11 @@ def main():
     ap.add_argument('--coat-legs', action='store_true', help='the coat in front of and between the legs (below the hips) is shared equally by both legs, so it does not pass through one')
     ap.add_argument('--coat-hug', type=float, default=0.7, help='how close the coat comes to the legs (0 = touching, 1 = unchanged)')
     ap.add_argument('--yaw', type=float, default=0, help='degrees to turn the model about the vertical axis first (for a model that faces +x)')
+    ap.add_argument('--finger-radius', type=float, default=0.05, help='metres: a finger bone keeps its weight only this close to its own finger (3 cm for a coat with the hand in a pocket)')
     ap.add_argument('--stray', type=float, default=0.55, help='a vertex whose forearm, wrist and finger weights together are below this loses them (the stray weight a hand leaves on a coat or trousers it touches in the bind pose); 0 = off')
     ap.add_argument('--rigid-skirt', action='store_true', help='anything that hangs outside the legs (a coat\'s skirt) follows the hips, not the two legs')
     ap.add_argument('--skirt', type=float, default=0.12, help='metres from the leg bones beyond which --rigid-skirt applies')
+    ap.add_argument('--leg-top', type=float, default=None, help='with --waist-legs: the height (m) above which the legs lose their weights (default: the hip joint); lower it for a long coat that hangs over the thighs')
     ap.add_argument('--waist-legs', action='store_true', help='vertices above the hip joint follow the hips, not the thighs (a coat over the waist does not tear as the legs open)')
     ap.add_argument('--no-cut-bridges', dest='cut_bridges', action='store_false', help='keep the triangles that join a hand or forearm to the body (where a hand touches the coat or trousers in the bind pose they are removed, or they would stretch into a sheet when the arm moves)')
     ap.add_argument('--arm-radius', type=float, default=0.065, help='metres: the radius of the hand (the forearm is 1.3 times, the upper arm 1.5): an arm keeps its weight only inside a sleeve\'s width of its bone line, so clothes that touch the hand (shorts, a coat, a bag) do not follow it; 0 = off')
@@ -212,6 +214,7 @@ def main():
         if not acc: acc = {ALL.index('hips'): 1.0}
         for k, (b, w) in enumerate(sorted(acc.items(), key=lambda e: -e[1])[:4]): si[v, k] = b; sw[v, k] = w
     sw /= np.maximum(sw.sum(1, keepdims=True), 1e-9)
+    # --- weight clean-up in the bind pose, before the arms and legs are straightened (a vertex that is not the arm's must not be turned with it)
     if args.stray > 0:
         # Stray weights: a hand resting on the thigh or in a pocket in the bind pose leaves a little thumb or finger weight (10-40%) on the coat or trousers beside it, which then
         # stretch toward the hand. A vertex that is mostly the body's (the forearm, wrist and finger weights together below --stray) loses them.
@@ -238,10 +241,30 @@ def main():
         cut = 0
         for side, nm in (('L', 'Left'), ('R', 'Right')):
             pts = [J_(nm + 'Arm'), J_(nm + 'ForeArm'), J_(nm + 'Hand')]
-            tips = [np.array(v) for k, v in jp.items() if k.startswith(nm + 'Hand') and k.endswith('3')]
-            if tips: pts.append(max(tips, key=lambda v: np.linalg.norm(v - pts[2])))
+            mid3 = jp.get(nm + 'HandMiddle3')                      # the hand's line ends at the middle fingertip (a thumb or a finger hooked into the coat is not the hand's length)
+            if mid3 is not None and np.linalg.norm(np.array(mid3) - pts[2]) < 0.2: pts.append(np.array(mid3))
             radii = [1.5 * R, 1.3 * R] + [R] * (len(pts) - 2)
             f = np.max([np.clip(1 - (seg(pos, pts[i], pts[i + 1]) - radii[i]) / 0.025, 0, 1) for i in range(len(pts) - 1)], axis=0)
+            # each finger bone keeps its weight only within 5 cm of its own finger (wrist, then the three joints and a little beyond the tip): a thumb or finger hooked into a coat or
+            # a pocket in the bind pose does not own the cloth around it
+            for fg in ('thumb', 'index', 'middle', 'ring', 'pinky'):
+                jn = [J_(nm + 'Hand' + fg.capitalize() + str(i)) for i in (1, 2, 3)]
+                if any(x is None for x in jn): continue
+                tipx = jn[2] + (jn[2] - jn[1]) * 0.5
+                ch = [pts[2]] + jn + [tipx]
+                dfg = np.min([seg(pos, ch[i], ch[i + 1]) for i in range(len(ch) - 1)], axis=0)
+                ff = np.clip(1 - (dfg - args.finger_radius) / 0.015, 0, 1)
+                for b_ in [fg + side + str(i) for i in (1, 2, 3)]:
+                    if b_ not in ALL: continue
+                    bi_ = ALL.index(b_)
+                    for v in np.where(ff < 1)[0]:
+                        for k in range(4):
+                            if int(si[v, k]) == bi_ and sw[v, k] > 0:
+                                sw[v, k] *= ff[v]; cut += 1
+                                if sw[v].sum() < 1e-6:
+                                    y, x = pos[v][1], pos[v][0]
+                                    b2 = 'torso' if y > hipsY + 0.1 else 'hips' if y > hipsY - 0.05 else ('hipL' if x > 0 else 'hipR')
+                                    si[v, 0] = ALL.index(b2); sw[v, 0] = 1.0
             armset = {ALL.index(b) for b in (['sh' + side, 'el' + side, 'wr' + side] + [x for x in FINGER_BONES if x[-2] == side]) if b in ALL}
             for v in np.where(f < 1)[0]:
                 lost = 0.0
@@ -263,7 +286,7 @@ def main():
             legset = {ALL.index(b) for b in ('hipL', 'hipR', 'kneeL', 'kneeR', 'ankL', 'ankR')}
             hips = ALL.index('hips'); moved = 0
             for v in range(len(pos)):
-                f = float(np.clip(1 - (pos[v][1] - hipY) / 0.10, 0, 1))
+                f = float(np.clip(1 - (pos[v][1] - (hipY if args.leg_top is None else args.leg_top)) / 0.10, 0, 1))
                 if f >= 1: continue
                 lost = 0.0
                 for k in range(4):
