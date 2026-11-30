@@ -337,6 +337,7 @@ function handTexture(src) { return handTextures[src] || (handTextures[src] = (()
 // Each frame: a gun lies along the way the character aims: from the middle of the shoulders to the middle of the hands, level (the stance turns the body, so the way the
 // character faces is not the way the arms point), its top up; held in one hand the grip is in the fist, in two the middle of the two grips is between the hands.
 const _p = { R: new THREE.Vector3(), L: new THREE.Vector3(), sR: new THREE.Vector3(), sL: new THREE.Vector3() };
+globalThis.__modelCheck = { rig: () => rig, state: () => state };   // (for tests and debugging)
 function placeGuns() {
   if (!rig || !rig.guns || !rig.j) return;
   rig.root.updateMatrixWorld(true);
