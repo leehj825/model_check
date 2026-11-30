@@ -353,6 +353,21 @@ function attachHandItems() {
         const qRoot = new THREE.Quaternion(), qW = new THREE.Quaternion();
         rig.root.getWorldQuaternion(qRoot); joint.getWorldQuaternion(qW);
         const qD = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0), new THREE.Vector3(-1, 0, 0)));
+        const handAt = (j) => j.localToWorld(new THREE.Vector3(-0.003, -0.09, -0.002));
+        if (g.two && rig.j.wrL) {
+          // Two hands: the barrel lies along the line from the grip hand to the supporting hand (the left hand rests under the front), top up; the weapon is slid
+          // so that the middle of its two grips is at the middle of the two hands.
+          const pR = handAt(rig.j.wrR), pL = handAt(rig.j.wrL);
+          const lr = (v) => rig.root.worldToLocal(v.clone());
+          const X = lr(pL).sub(lr(pR)).normalize(), Y = new THREE.Vector3(0, 1, 0); Y.addScaledVector(X, -Y.dot(X)).normalize();
+          const Z = new THREE.Vector3().crossVectors(X, Y);
+          const q2 = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(X, Y, Z));
+          obj.quaternion.copy(qW.invert().multiply(qRoot.multiply(q2)));
+          const mid = joint.worldToLocal(pR.clone().add(pL).multiplyScalar(0.5));
+          const mg = new THREE.Vector3((g.grip[0] + g.two[0]) / 2, (g.grip[1] + g.two[1]) / 2, 0).multiplyScalar(L).applyQuaternion(obj.quaternion);
+          obj.position.copy(mid).sub(mg);
+          holder.position.set(0, 0, 0); holder.add(obj); joint.add(holder); continue;
+        }
         obj.quaternion.copy(qW.invert().multiply(qRoot.multiply(qD)));
         obj.position.set(g.grip[0] * L, g.grip[1] * L, 0).applyQuaternion(obj.quaternion).negate();
       }
