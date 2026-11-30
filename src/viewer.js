@@ -79,6 +79,8 @@ let uploads = 0;
 const SMASH_TOWN_PEOPLE = { mr_park: 'Mr. Park', donna: 'Donna', bonnie: 'Bonnie', kane: 'Kane', mayor_bigsby: 'Mayor Bigsby', wealthy_bodyguard: 'Wealthy bodyguard', street_brawler: 'Street brawler', civic: 'Civic official', street_pedestrian_female: 'Pedestrian (woman)', street_pedestrian_male: 'Pedestrian (man)', gang0: 'Gang 0', gang1: 'Gang 1', gang2: 'Gang 2', gang3: 'Gang 3', gang4: 'Gang 4' };
 // (the vehicles of Smash Town, with their wheels split off as parts: tools/vehicle_to_cmf.py; shown in the Props list)
 const VEHICLES = { sedan: 'Vehicle: sedan', taxi: 'Vehicle: taxi', sports_car: 'Vehicle: sports car', supercar: 'Vehicle: supercar', musclecar: 'Vehicle: muscle car', pickup_truck: 'Vehicle: pickup truck', limo: 'Vehicle: limo', scooter: 'Vehicle: scooter' };
+// (the weapons of Smash Town, one .cmf each, cut from data/weapons/weapons.glb: tools/weapons_to_cmf.py; shown in the Props list)
+const WEAPONS = { fists: 'Weapon: fists', bat: 'Weapon: baseball bat', baton: 'Weapon: nightstick', pistol: 'Weapon: pistol', smg: 'Weapon: SMG', shotgun: 'Weapon: shotgun', paintball_gun: 'Weapon: paintball gun', rocket_launcher: 'Weapon: rocket launcher', grenade: 'Weapon: grenade', smoke_grenade: 'Weapon: smoke grenade', c4: 'Weapon: C4', spike_strip: 'Weapon: spike strip' };
 const BUILT_IN_CMF = ['smashtown_player.cmf', ...Object.keys(SMASH_TOWN_PEOPLE).map(k => k + '.cmf'), 'rogue_cape.cmf'];
 async function loadBuiltIns() {
   for (const file of BUILT_IN_CMF) {
@@ -99,6 +101,15 @@ async function loadBuiltIns() {
       USER_PROPS['vehicle_' + key] = model;
     } catch (err) {
       console.warn(`could not load vehicle ${key}: ${err.message}`);
+    }
+  }
+  for (const [key, label] of Object.entries(WEAPONS)) {
+    try {
+      const model = decodeCmf(await (await fetch('data/weapons/' + key + '.cmf')).arrayBuffer());
+      model.name = label;
+      USER_PROPS['weapon_' + key] = model;
+    } catch (err) {
+      console.warn(`could not load weapon ${key}: ${err.message}`);
     }
   }
   renderKinds();
