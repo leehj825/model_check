@@ -18,6 +18,22 @@ LABEL = {'pistol': 'Weapon: pistol', 'fists': 'Weapon: fists', 'bat': 'Weapon: b
          'paintball_gun': 'Weapon: paintball gun', 'shotgun': 'Weapon: shotgun', 'c4': 'Weapon: C4', 'smoke_grenade': 'Weapon: smoke grenade', 'rocket_launcher': 'Weapon: rocket launcher', 'grenade': 'Weapon: grenade'}
 
 
+# The pieces that lie at an angle on the sheet are straightened about z: the long axis (butt to muzzle, handle to tip) is turned onto +x (a long gun, like
+# the other guns) or +y (a stick, like the other hand items).
+STRAIGHT = {'shotgun': 'x', 'bat': 'y', 'baton': 'y'}
+
+
+def straighten(P, N, axis):
+    xy = P[:, :2] - P[:, :2].mean(0)
+    w, v = np.linalg.eigh(np.cov(xy.T)); d = v[:, 1]
+    if d[1] < 0: d = -d                                   # the axis points up the sheet: butt/handle at the bottom
+    target = np.array([1.0, 0.0] if axis == 'x' else [0.0, 1.0])
+    ang = np.arctan2(target[1], target[0]) - np.arctan2(d[1], d[0]); c, s = np.cos(ang), np.sin(ang)
+    R = np.array([[c, -s], [s, c]], np.float32)
+    P = P.copy(); N = N.copy(); P[:, :2] = P[:, :2] @ R.T; N[:, :2] = N[:, :2] @ R.T
+    return P, N
+
+
 def pieces(pos, tris):
     par = list(range(len(pos)))
     def find(x):
@@ -61,6 +77,7 @@ def main():
             r, c = divmod(k, side); tex[r * B:(r + 1) * B, c * B:(c + 1) * B] = col.astype(np.uint8)
             UV[k * 3:k * 3 + 3] = [(c * B + B / 2) / (side * B), (r * B + B / 2) / (side * B)]
         base = png(Image.fromarray(tex))
+        if name in STRAIGHT: P, N = straighten(P, N, STRAIGHT[name])
         lo, hi = P.min(0), P.max(0); size = hi - lo; s = 1.0 / size.max()
         P = (P - np.array([(lo[0] + hi[0]) / 2, lo[1], (lo[2] + hi[2]) / 2])) * s
         index = np.arange(nt * 3, dtype='<u4'); vs = np.arange(nt * 3)

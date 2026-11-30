@@ -286,8 +286,34 @@ function applyMeshEdits() {
 // its length along +y. They ride on the wrist joints (so they follow the clips) and are held as the Claymation game holds them: the
 // right hand tilted so the blade stands up and a little forward, the left hand the mirror of it, a shield on the arm with its face out.
 const HAND_ITEMS = [['sword', 'Sword'], ['dagger', 'Dagger'], ['axe', 'Axe'], ['staff', 'Crystal staff'], ['hammer', 'Hammer'], ['shield', 'Shield'], ['bag', 'Bag']];
+// The Smash Town weapons (data/weapons/*.cmf, longest side 1, barrel/blade along +x for the guns and +y for the sticks). `len` is the real length in metres,
+// `grip` the point that sits in the fist (in the model's own units), `two` the other hand's grip on the weapon (a two-handed weapon is held with both:
+// it takes both hands and the clip is switched to a rifle stance, in which the left hand reaches the front of the weapon).
+const GUNS = {
+  pistol:          { text: 'Pistol',          len: 0.20, grip: [-0.30, 0.32], clip: 'pistolIdle' },
+  smg:             { text: 'SMG',             len: 0.38, grip: [-0.07, 0.42], two: [0.26, 0.55], clip: 'rifleAimIdle' },
+  shotgun:         { text: 'Shotgun',         len: 0.95, grip: [-0.25, 0.13], two: [0.22, 0.12], clip: 'rifleAimIdle' },
+  paintball_gun:   { text: 'Paintball gun',   len: 0.70, grip: [-0.20, 0.30], two: [0.12, 0.43], clip: 'rifleAimIdle' },
+  rocket_launcher: { text: 'Rocket launcher', len: 0.90, grip: [-0.04, 0.16], two: [0.12, 0.16], clip: 'rifleAimIdle' },
+  bat:             { text: 'Baseball bat',    len: 0.85, grip: [0, 0.09], stick: true },
+  baton:           { text: 'Nightstick',      len: 0.60, grip: [-0.10, 0.17], stick: true },
+  grenade:         { text: 'Grenade',         len: 0.10, grip: [0, 0.5] },
+  smoke_grenade:   { text: 'Smoke grenade',   len: 0.15, grip: [0, 0.5] },
+  c4:              { text: 'C4',              len: 0.18, grip: [0, 0.5] },
+};
+for (const [k, g] of Object.entries(GUNS)) HAND_ITEMS.push(['gun_' + k, g.text]);
 const AXE_ROLL = 0;                           // how the axe's blade is turned about its handle: its head faces forward and hangs down
 const handCache = {};
+function gunObject(key) {
+  const m = USER_PROPS['weapon_' + key]; if (!m) return null;
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(m.position), 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(m.normal), 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(m.uv), 2));
+  geo.setIndex(new THREE.BufferAttribute(new Uint32Array(m.index), 1));
+  const t = handTexture(m.textures.base);
+  return new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: t, roughness: 0.8, metalness: 0.1, side: THREE.DoubleSide }));
+}
 function handObject(key) {
   const name = 'weapon_' + key, char = handCache[key] || (handCache[key] = decode(DATA[name], name));
   const geo = new THREE.BufferGeometry();
@@ -306,6 +332,20 @@ function attachHandItems() {
   for (const side of ['R', 'L']) {
     const key = state.hands[side], joint = rig.j['wr' + side];
     if (!key || !joint) continue;
+    if (key.startsWith('gun_')) {                               // a Smash Town weapon: the grip in the fist, the barrel forward (+z), or a stick standing up
+      const gk = key.slice(4), g = GUNS[gk], obj = gunObject(gk); if (!obj) continue;
+      const holder = new THREE.Group(), sg = side === 'R' ? 1 : -1, L = g.len;
+      obj.scale.setScalar(L);
+      if (g.stick) {                                            // along +y, tilted up and a little forward as the blades are
+        holder.quaternion.set(0.7931, -0.1585 * sg, 0.1425 * sg, 0.5706);
+        obj.position.set(-g.grip[0] * L, -g.grip[1] * L, 0);
+      } else {                                                  // the barrel runs the way the forearm points (the wrist's -y), the top of the gun to the wrist's +z
+        obj.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(-1, 0, 0)));
+        obj.position.set(0, g.grip[0] * L, -g.grip[1] * L);
+      }
+      holder.position.set(-0.003 * sg, -0.09, -0.002);
+      holder.add(obj); joint.add(holder); continue;
+    }
     const mesh = handObject(key), holder = new THREE.Group(), sg = side === 'R' ? 1 : -1;
     // The model's side of the body: the right hand is at -x, the left at +x, so 'out' is -sg.
     if (key === 'shield') {                                     // strapped to the outside of the arm, its face out and its top up
@@ -336,7 +376,7 @@ function rebuild() {
   } else {
     useClips(state.mode === 'mesh' ? 'nexus' : (preset.clips || 'nexus'));
     if (state.mode === 'mesh') rig = buildMeshRig();
-    else if (state.mode === 'props') rig = USER_PROPS[state.prop] ? buildPropFromModel(USER_PROPS[state.prop], state.prop, !!USER_PROPS[state.prop].vehicle) : buildProp(state.prop);
+    else if (state.mode === 'props') rig = USER_PROPS[state.prop] ? buildPropFromModel(USER_PROPS[state.prop], state.prop, !!USER_PROPS[state.prop].vehicle || state.prop.startsWith('weapon_')) : buildProp(state.prop);
     else if (preset.creature) { rig = buildCreature(preset.creature); rig.creature = true; }
     else if (preset.own) { const c = buildCreature2(preset.own, preset.variant); rig = { root: c.group, own: c, t: 0, creature: true }; }
     else if (preset.builder) rig = buildBuilt(preset.builder, BUILDERS[preset.builder].deform ? state.edits : state.figure);
@@ -406,7 +446,14 @@ function renderHands() {
     const row = document.createElement('div'); row.className = 'chips';
     const name = document.createElement('span'); name.className = 'note'; name.textContent = label + ': '; row.append(name);
     row.append(chip('None', !state.hands[side], () => { state.hands[side] = ''; rebuild(); renderHands(); }));
-    for (const [k, text] of HAND_ITEMS) row.append(chip(text, state.hands[side] === k, () => { state.hands[side] = k; rebuild(); renderHands(); }));
+    for (const [k, text] of HAND_ITEMS) row.append(chip(text, state.hands[side] === k, () => {
+      const g = k.startsWith('gun_') ? GUNS[k.slice(4)] : null, other = side === 'R' ? 'L' : 'R';
+      if (g && g.two) { state.hands.R = k; state.hands.L = ''; }              // held in both hands: the weapon rides on the right, the left reaches for its front
+      else { state.hands[side] = k; if (g && g.clip && state.hands[other] && state.hands[other].startsWith('gun_')) state.hands[other] = ''; }
+      const want = g ? (g.clip || (g.stick ? 'idle' : null)) : null;
+      if (want && CLIP_NAMES.includes(want)) { state.clip = want; state.t = 0; }
+      rebuild(); renderHands(); updateInfo();
+    }));
     box.append(row);
   }
 }
