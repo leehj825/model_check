@@ -334,6 +334,36 @@ function handObject(key) {
 const handTextures = {};
 function handTexture(src) { return handTextures[src] || (handTextures[src] = (() => { const t = new THREE.TextureLoader().load(src); t.flipY = false; t.encoding = THREE.sRGBEncoding; return t; })()); }
 
+// Each frame: a gun lies along the way the character aims: from the middle of the shoulders to the middle of the hands, level (the stance turns the body, so the way the
+// character faces is not the way the arms point), its top up; held in one hand the grip is in the fist, in two the middle of the two grips is between the hands.
+const _p = { R: new THREE.Vector3(), L: new THREE.Vector3(), sR: new THREE.Vector3(), sL: new THREE.Vector3() };
+function placeGuns() {
+  if (!rig || !rig.guns || !rig.j) return;
+  rig.root.updateMatrixWorld(true);
+  const hand = (j, out) => rig.root.worldToLocal(j.localToWorld(out.set(-0.003, -0.09, -0.002)));
+  const at = (j, out) => rig.root.worldToLocal(j.getWorldPosition(out));
+  hand(rig.j.wrR, _p.R); if (rig.j.wrL) hand(rig.j.wrL, _p.L); else _p.L.copy(_p.R);
+  at(rig.j.shR, _p.sR); at(rig.j.shL, _p.sL);
+  const aim = _p.R.clone().add(_p.L).multiplyScalar(0.5).sub(_p.sR.clone().add(_p.sL).multiplyScalar(0.5));
+  const X = new THREE.Vector3(aim.x, 0, aim.z);
+  if (X.lengthSq() < 1e-4) X.set(0, 0, 1);
+  X.normalize();
+  // The gun rests on the supporting hand: the barrel points from the grip hand over the other hand, when that is a way the arms aim (the hands close together and the
+  // line between them within about 70 degrees of the aim); otherwise it points the way the arms aim.
+  const d = _p.L.clone().sub(_p.R), dh = Math.hypot(d.x, d.z);
+  if (d.length() > 0.12 && dh > 0.05 && (d.x * X.x + d.z * X.z) / dh > 0.3) X.copy(d).normalize();
+  const Y = new THREE.Vector3(0, 1, 0); Y.addScaledVector(X, -Y.dot(X)).normalize();
+  const Z = new THREE.Vector3().crossVectors(X, Y);
+  const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(X, Y, Z));
+  for (const { obj, g, L, side } of rig.guns) {
+    obj.quaternion.copy(q);
+    const two = g.two && rig.j.wrL;
+    const grip = two ? new THREE.Vector3((g.grip[0] + g.two[0]) / 2, (g.grip[1] + g.two[1]) / 2, 0) : new THREE.Vector3(g.grip[0], g.grip[1], 0);
+    const at0 = two ? _p.R.clone().add(_p.L).multiplyScalar(0.5) : (side === 'R' ? _p.R : _p.L);
+    obj.position.copy(at0).sub(grip.multiplyScalar(L).applyQuaternion(q));
+  }
+}
+
 function attachHandItems() {
   if (!rig || !rig.j || rig.static) return;
   for (const side of ['R', 'L']) {
@@ -347,29 +377,8 @@ function attachHandItems() {
         holder.quaternion.set(0.7931, -0.1585 * sg, 0.1425 * sg, 0.5706);
         obj.position.set(-(g.gripX ?? stickCentre(gk, g.grip[1])) * L, -g.grip[1] * L, 0);
       } else {
-        // Held the way the stance aims it: the pose of the clip is sampled, and the weapon is turned in the wrist's own frame so that its barrel points where
-        // the character faces (+z) and its top points up, whatever way the stance has turned the hand; the grip sits in the fist.
-        sample(CLIPS, rig, state.clip, 0); rig.root.updateMatrixWorld(true);
-        const qRoot = new THREE.Quaternion(), qW = new THREE.Quaternion();
-        rig.root.getWorldQuaternion(qRoot); joint.getWorldQuaternion(qW);
-        const qD = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0), new THREE.Vector3(-1, 0, 0)));
-        const handAt = (j) => j.localToWorld(new THREE.Vector3(-0.003, -0.09, -0.002));
-        if (g.two && rig.j.wrL) {
-          // Two hands: the barrel lies along the line from the grip hand to the supporting hand (the left hand rests under the front), top up; the weapon is slid
-          // so that the middle of its two grips is at the middle of the two hands.
-          const pR = handAt(rig.j.wrR), pL = handAt(rig.j.wrL);
-          const lr = (v) => rig.root.worldToLocal(v.clone());
-          const X = lr(pL).sub(lr(pR)).normalize(), Y = new THREE.Vector3(0, 1, 0); Y.addScaledVector(X, -Y.dot(X)).normalize();
-          const Z = new THREE.Vector3().crossVectors(X, Y);
-          const q2 = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(X, Y, Z));
-          obj.quaternion.copy(qW.invert().multiply(qRoot.multiply(q2)));
-          const mid = joint.worldToLocal(pR.clone().add(pL).multiplyScalar(0.5));
-          const mg = new THREE.Vector3((g.grip[0] + g.two[0]) / 2, (g.grip[1] + g.two[1]) / 2, 0).multiplyScalar(L).applyQuaternion(obj.quaternion);
-          obj.position.copy(mid).sub(mg);
-          holder.position.set(0, 0, 0); holder.add(obj); joint.add(holder); continue;
-        }
-        obj.quaternion.copy(qW.invert().multiply(qRoot.multiply(qD)));
-        obj.position.set(g.grip[0] * L, g.grip[1] * L, 0).applyQuaternion(obj.quaternion).negate();
+        // A gun is not fixed to the wrist: each frame it is laid along the way the stance aims (placeGuns), so it follows a run as well as a pose held still.
+        (rig.guns ||= []).push({ obj, g, L, side }); rig.root.add(obj); continue;
       }
       holder.position.set(-0.003 * sg, -0.09, -0.002);
       holder.add(obj); joint.add(holder); continue;
@@ -455,6 +464,7 @@ function pose(dt) {
   else state.t = Math.min(state.t, c.d);
   for (const b of rig.bones || BONES) rig.j[b].quaternion.identity();
   sample(CLIPS, rig, state.clip, state.t);
+  placeGuns();
   undoAPose(rig);
   for (const side of ['R', 'L']) if (hasFingers(rig, side)) applyHand(rig, side, state.fingers[side]);   // the finger joints (a model that has them): the chosen hand pose
 }
