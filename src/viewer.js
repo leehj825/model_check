@@ -337,13 +337,15 @@ function handTexture(src) { return handTextures[src] || (handTextures[src] = (()
 // Each frame: a gun lies along the way the character aims: from the middle of the shoulders to the middle of the hands, level (the stance turns the body, so the way the
 // character faces is not the way the arms point), its top up; held in one hand the grip is in the fist, in two the middle of the two grips is between the hands.
 const _p = { R: new THREE.Vector3(), L: new THREE.Vector3(), sR: new THREE.Vector3(), sL: new THREE.Vector3() };
-globalThis.__modelCheck = { rig: () => rig, state: () => state };   // (for tests and debugging)
+globalThis.__modelCheck = { rig: () => rig, state: () => state, camera: () => camera };   // (for tests and debugging)
 function placeGuns() {
   if (!rig || !rig.guns || !rig.j) return;
   rig.root.updateMatrixWorld(true);
   const hand = (j, out) => rig.root.worldToLocal(j.localToWorld(out.set(-0.003, -0.09, -0.002)));
   const at = (j, out) => rig.root.worldToLocal(j.getWorldPosition(out));
-  hand(rig.j.wrR, _p.R); if (rig.j.wrL) hand(rig.j.wrL, _p.L); else _p.L.copy(_p.R);
+  hand(rig.j.wrR, _p.R);
+  // the supporting hand is open: its palm (where the gun rests) is further down the hand than the middle of a fist
+  if (rig.j.wrL) rig.root.worldToLocal(rig.j.wrL.localToWorld(_p.L.set(-0.003, -0.15, -0.002))); else _p.L.copy(_p.R);
   at(rig.j.shR, _p.sR); at(rig.j.shL, _p.sL);
   const aim = _p.R.clone().add(_p.L).multiplyScalar(0.5).sub(_p.sR.clone().add(_p.sL).multiplyScalar(0.5));
   const X = new THREE.Vector3(aim.x, 0, aim.z);
@@ -363,6 +365,7 @@ function placeGuns() {
     const grip = two ? new THREE.Vector3((g.grip[0] + g.two[0]) / 2, (g.grip[1] + g.two[1]) / 2, 0) : new THREE.Vector3(g.grip[0], g.grip[1], 0);
     const at0 = two ? _p.R.clone().add(_p.L).multiplyScalar(0.5) : (side === 'R' ? _p.R : _p.L);
     obj.position.copy(at0).sub(grip.multiplyScalar(L).applyQuaternion(q));
+    if (two) obj.position.y += 0.05;     // it rests on top of the supporting hand, not level with it
   }
 }
 
@@ -756,7 +759,7 @@ function updateInfo() {
   else if (state.mode === 'props') mid = '';
   else if (state.mode === 'figure' && (PRESETS[state.preset].creature || PRESETS[state.preset].own)) mid = state.playing ? 'move' : 'idle';
   const time = state.mode === 'ships' ? '' : `${state.t.toFixed(2)} / ${c ? c.d.toFixed(2) : '0'} s`;
-  const guns = rig && rig.guns && rig.guns.length ? 'guns v5' : '';   // (which version of the gun placement this is: so a screenshot shows what it ran)
+  const guns = rig && rig.guns && rig.guns.length ? 'guns v7' : '';   // (which version of the gun placement this is: so a screenshot shows what it ran)
   $('info').textContent = [label, mid, time, guns].filter(Boolean).join(' · ');
   if (c) { $('scrub').max = c.d; $('scrub').value = Math.min(state.t, c.d); }
   $('play').textContent = state.playing ? '❚❚ Pause' : '▶ Play';
