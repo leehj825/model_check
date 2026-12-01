@@ -15,17 +15,16 @@ from PIL import Image
 
 # name: (pieces by x order among all the pieces of the mesh, target triangles, 'two' for a two-wheeler, extra options for vehicle_to_cmf.py)
 VEHICLES = {
-    'police_car': ([0, 1, 4], 7000, None, ['--axles', '0.27:0.085,-0.28:0.09']),
-    'fire_truck': ([2, 3], 8500, None, []),
-    'interceptor': ([5], 7000, None, ['--axles', '0.26:0.085,-0.29:0.09']),
-    'motorbike': ([6], 6500, 'two', []),
-    'swat_truck': ([7, 8], 8000, None, ['--axles', '0.255:0.1,-0.265:0.105']),
-    'bicycle': ([9, 10], 5000, 'two', []),
-    'ambulance': ([11, 12], 7000, None, ['--axle-tol', '0.09']),
-    'bus': ([13], 8000, None, ['--axle-tol', '0.09']),
+    'police_car': ([0, 1, 4], 14000, None, ['--axles', '0.27:0.085,-0.28:0.09']),
+    'fire_truck': ([2, 3], 16000, None, ['--axles', '0.235:0.09,-0.285:0.082']),
+    'interceptor': ([5], 14000, None, ['--axles', '0.26:0.085,-0.29:0.09']),
+    'motorbike': ([6], 10000, 'two', []),
+    'swat_truck': ([7, 8], 15000, None, ['--axles', '0.255:0.1,-0.265:0.105']),
+    'bicycle': ([9, 10], 8000, 'two', []),
+    'ambulance': ([11, 12], 13000, None, ['--axles', '0.31:0.085,-0.3:0.09']),
+    'bus': ([13], 15000, None, ['--axles', '0.27:0.075,-0.33:0.075']),
 }
-BLOCK = 4
-ATLAS = 512
+TEXSIZE = 2048
 
 
 def load(path):
@@ -59,109 +58,67 @@ def pieces(pos, idx):
     return out
 
 
-def cluster(P, T, target):
-    """Vertex clustering on a grid sized to leave about `target` triangles; returns the new vertex positions and, per original triangle, its new vertex triple."""
-    lo = P.min(0); size = (P.max(0) - lo).max()
-    lo_s, hi_s = size / 600, size / 2.5
-    best = None
-    for _ in range(24):
-        cell = (lo_s * hi_s) ** 0.5
-        q = np.floor((P - lo) / cell).astype(np.int64)
-        key = (q[:, 0] * 100003 + q[:, 1]) * 100003 + q[:, 2]
-        uk, inv = np.unique(key, return_inverse=True)
-        c = inv[T]
-        ok = (c[:, 0] != c[:, 1]) & (c[:, 1] != c[:, 2]) & (c[:, 0] != c[:, 2])
-        n = len(np.unique(np.sort(c[ok], axis=1), axis=0))
-        best = (inv, uk, c, ok)
-        if n > target: lo_s = cell
-        else: hi_s = cell
-    inv, uk, c, ok = best
-    cnt = np.bincount(inv, minlength=len(uk)).astype(np.float64)
-    NP = np.zeros((len(uk), 3))
-    for k in range(3): NP[:, k] = np.bincount(inv, weights=P[:, k], minlength=len(uk)) / cnt
-    return NP, c, ok
-
-
-def morton(p):
-    q = np.clip((p * 1023).astype(np.int64), 0, 1023)
-    def spread(v):
-        v = (v | (v << 16)) & 0x030000FF; v = (v | (v << 8)) & 0x0300F00F; v = (v | (v << 4)) & 0x030C30C3; v = (v | (v << 2)) & 0x09249249
-        return v
-    return spread(q[:, 0]) | (spread(q[:, 1]) << 1) | (spread(q[:, 2]) << 2)
-
-
-def write_glb(path, V, N, UV, tex_png):
-    n = len(V)
-    I = np.arange(n, dtype='<u4')
-    parts = [V.astype('<f4').tobytes(), N.astype('<f4').tobytes(), UV.astype('<f4').tobytes(), I.tobytes(), tex_png]
+def write_glb(path, P, N, U, idx, tex_jpeg):
+    n = len(P)
+    parts = [P.astype('<f4').tobytes(), N.astype('<f4').tobytes(), U.astype('<f4').tobytes(), idx.astype('<u4').tobytes(), tex_jpeg]
     def pad(x): return x + b'\0' * ((4 - len(x) % 4) % 4)
     offs, blob, o = [], b'', 0
     for x in parts: offs.append(o); x2 = pad(x); blob += x2; o += len(x2)
     bvs = [{'buffer': 0, 'byteOffset': offs[i], 'byteLength': len(parts[i])} for i in range(5)]
-    acs = [{'bufferView': 0, 'componentType': 5126, 'count': n, 'type': 'VEC3', 'min': V.min(0).tolist(), 'max': V.max(0).tolist()},
+    acs = [{'bufferView': 0, 'componentType': 5126, 'count': n, 'type': 'VEC3', 'min': P.min(0).tolist(), 'max': P.max(0).tolist()},
            {'bufferView': 1, 'componentType': 5126, 'count': n, 'type': 'VEC3'}, {'bufferView': 2, 'componentType': 5126, 'count': n, 'type': 'VEC2'},
-           {'bufferView': 3, 'componentType': 5125, 'count': n, 'type': 'SCALAR'}]
+           {'bufferView': 3, 'componentType': 5125, 'count': len(idx), 'type': 'SCALAR'}]
     g = {'asset': {'version': '2.0'}, 'scene': 0, 'scenes': [{'nodes': [0]}], 'nodes': [{'mesh': 0}],
          'meshes': [{'primitives': [{'attributes': {'POSITION': 0, 'NORMAL': 1, 'TEXCOORD_0': 2}, 'indices': 3, 'material': 0}]}],
-         'materials': [{'pbrMetallicRoughness': {'baseColorTexture': {'index': 0}}}], 'textures': [{'source': 0}], 'images': [{'bufferView': 4, 'mimeType': 'image/png'}],
+         'materials': [{'pbrMetallicRoughness': {'baseColorTexture': {'index': 0}}}], 'textures': [{'source': 0}], 'images': [{'bufferView': 4, 'mimeType': 'image/jpeg'}],
          'accessors': acs, 'bufferViews': bvs, 'buffers': [{'byteLength': len(blob)}]}
     js = json.dumps(g).encode(); js += b' ' * ((4 - len(js) % 4) % 4)
     open(path, 'wb').write(struct.pack('<III', 0x46546C67, 2, 12 + 8 + len(js) + 8 + len(blob)) + struct.pack('<II', len(js), 0x4E4F534A) + js + struct.pack('<II', len(blob), 0x004E4942) + blob)
 
 
+def smooth_normals(P, T):
+    N = np.zeros_like(P)
+    fn = np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]])
+    for k in range(3): np.add.at(N, T[:, k], fn)
+    return N / np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-12)
+
+
 def main():
-    args = [a for a in sys.argv[1:] if not a.startswith('--')]
+    args = [x for x in sys.argv[1:] if not x.startswith('--')]
     only = None
     if '--only' in sys.argv: only = sys.argv[sys.argv.index('--only') + 1].split(',')
     pos, uv, idx, tex = load(args[0])
     ps = pieces(pos, idx)
-    th, tw = tex.shape[:2]
     here = os.path.dirname(os.path.abspath(__file__))
+    tex_small = Image.fromarray(tex).resize((TEXSIZE, TEXSIZE), Image.LANCZOS)
+    tb = io.BytesIO(); tex_small.save(tb, 'JPEG', quality=88, optimize=True); jpeg = tb.getvalue()
     for name, (members, target, kind, extra) in VEHICLES.items():
         if only and name not in only: continue
         ks = np.concatenate([ps[m] for m in members]); T = idx[ks]
         vs = np.unique(T.ravel()); remap = np.zeros(len(pos), np.int64); remap[vs] = np.arange(len(vs))
-        P = pos[vs]; T = remap[T]
-        u = uv[idx[ks]].mean(1)
-        col = tex[np.clip((u[:, 1] * th).astype(int), 0, th - 1), np.clip((u[:, 0] * tw).astype(int), 0, tw - 1)].astype(np.float64)
-        NP, c, ok = cluster(P, T, target)
-        tri = np.sort(c[ok], axis=1)
-        ut, inv = np.unique(tri, axis=0, return_inverse=True)
-        cols = np.zeros((len(ut), 3)); cn = np.bincount(inv, minlength=len(ut)).astype(np.float64)
-        for k in range(3): cols[:, k] = np.bincount(inv, weights=col[ok][:, k], minlength=len(ut)) / cn
-        first = np.zeros(len(ut), np.int64); first[inv[::-1]] = np.arange(len(inv))[::-1]
-        oc = c[ok][first]; old = T[ok][first]
-        a = NP[oc[:, 1]] - NP[oc[:, 0]]; b = NP[oc[:, 2]] - NP[oc[:, 0]]
-        oa = P[old[:, 1]] - P[old[:, 0]]; ob = P[old[:, 2]] - P[old[:, 0]]
-        flip = np.einsum('ij,ij->i', np.cross(a, b), np.cross(oa, ob)) < 0
-        oc[flip] = oc[flip][:, [0, 2, 1]]
-        V = NP[oc]                                           # (n, 3, 3)
+        P = pos[vs].copy(); U = uv[vs].copy(); T = remap[T]
         # centred, on the ground, a length of 1 (+z)
-        flat = V.reshape(-1, 3); lo = flat.min(0); hi = flat.max(0)
-        V = (V - np.array([(lo[0] + hi[0]) / 2, lo[1], (lo[2] + hi[2]) / 2])) / (hi[2] - lo[2])
-        n = len(V)
-        assert n <= (ATLAS // BLOCK) ** 2, '%s: %d triangles do not fit the atlas' % (name, n)
-        # flat normals, a block in the atlas for each triangle (ordered along a space-filling curve)
-        N = np.cross(V[:, 1] - V[:, 0], V[:, 2] - V[:, 0]); N /= np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-12)
-        cen = V.mean(1); cl = cen.min(0); ch = cen.max(0)
-        order = np.argsort(morton((cen - cl) / np.maximum(ch - cl, 1e-9)))
-        atlas = np.zeros((ATLAS, ATLAS, 3), np.uint8); atlas[:] = (128, 128, 128)
-        per = ATLAS // BLOCK
-        UV = np.zeros((n, 3, 2), np.float32)
-        for slot, t in enumerate(order):
-            r, cc = divmod(slot, per)
-            atlas[r * BLOCK:(r + 1) * BLOCK, cc * BLOCK:(cc + 1) * BLOCK] = np.clip(cols[t], 0, 255).astype(np.uint8)
-            UV[t, :] = ((cc * BLOCK + BLOCK / 2) / ATLAS, (r * BLOCK + BLOCK / 2) / ATLAS)
-        buf = io.BytesIO(); Image.fromarray(atlas).save(buf, 'PNG')
-        tmp = os.path.join(tempfile.gettempdir(), 'veh_%s.glb' % name)
-        write_glb(tmp, V.reshape(-1, 3), np.repeat(N, 3, axis=0), UV.reshape(-1, 2), buf.getvalue())
+        lo = P.min(0); hi = P.max(0)
+        P = (P - np.array([(lo[0] + hi[0]) / 2, lo[1], (lo[2] + hi[2]) / 2])) / (hi[2] - lo[2])
+        tmp = tempfile.gettempdir()
+        fin, fout = os.path.join(tmp, 'veh_%s_in.bin' % name), os.path.join(tmp, 'veh_%s_out.bin' % name)
+        with open(fin, 'wb') as f:
+            f.write(struct.pack('<III', len(P), T.size, target * 3)); f.write(P.astype('<f4').tobytes()); f.write(U.astype('<f4').tobytes()); f.write(T.astype('<u4').ravel().tobytes())
+        r = subprocess.run(['node', os.path.join(here, 'simplify_mesh.mjs'), fin, fout], capture_output=True, text=True)
+        if r.returncode: print(r.stderr[-400:]); continue
+        b = open(fout, 'rb').read(); nv, ni = struct.unpack('<II', b[:8])
+        P2 = np.frombuffer(b, '<f4', nv * 3, 8).reshape(-1, 3).astype(np.float64); U2 = np.frombuffer(b, '<f4', nv * 2, 8 + nv * 12).reshape(-1, 2)
+        T2 = np.frombuffer(b, '<u4', ni, 8 + nv * 20).reshape(-1, 3).astype(np.int64)
+        N2 = smooth_normals(P2, T2)
+        tmpglb = os.path.join(tmp, 'veh_%s.glb' % name)
+        write_glb(tmpglb, P2, N2, U2, T2.ravel(), jpeg)
         out = os.path.join('data', 'vehicles', name + '.cmf')
-        cmd = [sys.executable, os.path.join(here, 'vehicle_to_cmf.py'), tmp, name, out, '--front', '+z', '--tex', str(ATLAS)]
+        cmd = [sys.executable, os.path.join(here, 'vehicle_to_cmf.py'), tmpglb, name, out, '--front', '+z', '--tex', str(TEXSIZE)]
         if kind == 'two': cmd.append('--two-wheeler')
         cmd += extra
-        print('%s: %d triangles ->' % (name, n), ' '.join(cmd[-3:]))
+        print('%s: %d -> %d triangles' % (name, len(T), len(T2)))
         r = subprocess.run(cmd, capture_output=True, text=True)
-        print(r.stdout.strip()[-600:], r.stderr.strip()[-300:])
+        print(r.stdout.strip()[-300:], r.stderr.strip()[-300:])
 
 
 if __name__ == '__main__':
