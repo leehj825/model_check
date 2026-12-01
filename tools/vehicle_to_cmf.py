@@ -85,14 +85,16 @@ def circle_fit(pos, ax, lat, side, rmin, rmax):
     return out
 
 
-def wheels_from_shape(pos, tris, ax, lat, rmin, rmax):
-    """Two axles found as circles at both sides (the same position at the left and the right), then every triangle inside a circle at the sides."""
+def wheels_from_shape(pos, tris, ax, lat, rmin, rmax, tol=0.04, given=None):
+    """Two axles found as circles at both sides (the same position at the left and the right), then every triangle inside a circle at the sides.
+    `given`: the axles as (position along the length, radius) pairs, when the search cannot find them."""
     L, R = circle_fit(pos, ax, lat, 1, rmin, rmax), circle_fit(pos, ax, lat, -1, rmin, rmax)
-    axles = []
+    axles = list(given) if given else []
+    if given: L = R = []
     for a in L:
         # the matching circle on the other side (nearly the same place)
         b = min(R, key=lambda q: abs(q[1] - a[1]))
-        if abs(b[1] - a[1]) < 0.04: axles.append(((a[1] + b[1]) / 2, (a[2] + b[2]) / 2))
+        if abs(b[1] - a[1]) < tol: axles.append(((a[1] + b[1]) / 2, (a[2] + b[2]) / 2))
     if len(axles) < 2: raise SystemExit('could not find two axles: ' + str(L) + str(R))
     w = np.abs(pos[:, lat]).max()
     masks = []
@@ -138,6 +140,7 @@ def main():
     ap.add_argument('--axles', help='two-wheeler: the wheels as position:radius pairs along the length, for example -0.39:0.115,0.26:0.11 (instead of searching)')
     ap.add_argument('--wheel-radius', type=float, nargs=2, default=[0.06, 0.13], metavar=('MIN', 'MAX'), help='wheel radius range for the shape search (model units: length = 1)')
     ap.add_argument('--tex', type=int, default=512)
+    ap.add_argument('--axle-tol', type=float, default=0.04, help='how far apart (length = 1) the left and right circles of an axle may be found')
     ap.add_argument('--two-wheeler', action='store_true', help='a scooter or a bike: two wheels on the centre line')
     a = ap.parse_args()
     pos, nor, uv, tris, img = read_glb(a.glb)
@@ -146,7 +149,7 @@ def main():
     masks = None if a.two_wheeler else wheels_from_pieces(pos, tris, ax, lat)
     how = 'pieces'
     if masks is None:
-        masks = wheels_from_center(pos, tris, ax, lat, *a.wheel_radius, given=[tuple(float(v) for v in q.split(':')) for q in a.axles.split(',')] if a.axles else None) if a.two_wheeler else wheels_from_shape(pos, tris, ax, lat, *a.wheel_radius); how = 'shape'
+        masks = wheels_from_center(pos, tris, ax, lat, *a.wheel_radius, given=[tuple(float(v) for v in q.split(':')) for q in a.axles.split(',')] if a.axles else None) if a.two_wheeler else wheels_from_shape(pos, tris, ax, lat, *a.wheel_radius, tol=a.axle_tol, given=[tuple(float(v) for v in q.split(':')) for q in a.axles.split(',')] if a.axles else None); how = 'shape'
     print('%s: %d wheels found by %s' % (a.name, len(masks), how))
     # each wheel: its triangles, its centre (the axle: middle of the lateral extent, at the circle centre) and radius
     wheels = []
