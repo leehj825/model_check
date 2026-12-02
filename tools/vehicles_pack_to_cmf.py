@@ -91,7 +91,7 @@ def main():
     ps = pieces(pos, idx)
     here = os.path.dirname(os.path.abspath(__file__))
     tex_small = Image.fromarray(tex).resize((TEXSIZE, TEXSIZE), Image.LANCZOS)
-    tb = io.BytesIO(); tex_small.save(tb, 'JPEG', quality=88, optimize=True); jpeg = tb.getvalue()
+    tb = io.BytesIO(); tex_small.save(tb, 'JPEG', quality=80, optimize=True); jpeg = tb.getvalue()
     for name, (members, target, kind, extra) in VEHICLES.items():
         if only and name not in only: continue
         ks = np.concatenate([ps[m] for m in members]); T = idx[ks]
