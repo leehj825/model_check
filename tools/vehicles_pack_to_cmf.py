@@ -97,6 +97,10 @@ def main():
         ks = np.concatenate([ps[m] for m in members]); T = idx[ks]
         vs = np.unique(T.ravel()); remap = np.zeros(len(pos), np.int64); remap[vs] = np.arange(len(vs))
         P = pos[vs].copy(); U = uv[vs].copy(); T = remap[T]
+        # turned so that the long axis of the footprint lies along z (the pack's vehicles are a few degrees off: the bus by 3.6, which put its tail off to one side)
+        xz = P[:, [0, 2]] - P[:, [0, 2]].mean(0); major = np.linalg.eigh(np.cov(xz.T))[1][:, 1]
+        a = np.arctan2(major[0], major[1]); a = a if abs(a) < np.pi / 2 else a - np.sign(a) * np.pi
+        P = np.stack([P[:, 0] * np.cos(a) - P[:, 2] * np.sin(a), P[:, 1], P[:, 0] * np.sin(a) + P[:, 2] * np.cos(a)], axis=1)
         # centred, on the ground, a length of 1 (+z)
         lo = P.min(0); hi = P.max(0)
         P = (P - np.array([(lo[0] + hi[0]) / 2, lo[1], (lo[2] + hi[2]) / 2])) / (hi[2] - lo[2])
