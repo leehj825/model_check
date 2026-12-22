@@ -35,6 +35,7 @@ export const PARTS = [
 
 // The presets. Each keeps the source's proportions where the source gives numbers, and its colours. Anything the source
 // does not give stays at the default. These are close approximations built from primitives, not exact copies.
+import { ASHENOATH_IDS } from './builders/ashenoath/index.js';
 export const PRESETS = {
   default: { label: 'Default', limb: 'round', body: 'round', head: 'sphere', hands: 'sphere', taper: {} },
   stranger: {
@@ -66,6 +67,9 @@ export const PRESETS = {
     colours: { body: 0x2f4a6b, legs: 0x3a3028, skin: 0xe2a982, shoes: 0x2b1d14, head: 0x3a2a22 },
   },
 };
+
+// The characters of Ashen Oath (built in code, with the game's own clips)
+for (const id of ASHENOATH_IDS) PRESETS['ashenoath_' + id] = { ...PRESETS.vending, label: id.replace(/_/g, ' ') + ' (Ashen Oath)', builder: 'ashenoath_' + id, clips: 'ashenoath' };
 
 // The adventurer from the game Claymation. Its proportions are its own; the sliders of the vending figure stand in for it in figure mode.
 // Our own creatures (src/builders/creatures.js): five monsters and five animals, painted in code.

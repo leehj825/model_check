@@ -55,6 +55,7 @@ In the mesh mode, **Hand items** puts a weapon or tool in either hand of the sel
 ## Creatures and props
 
 - **Built in code > Spider, Wolf, Boar, Mimic (Deepward):** the game's own creature builders and motion (`src/builders/deepward.js`). Play makes them move, pause makes them idle.
+- **Built in code > Ashen Oath (잿빛 서약):** the 18 characters of the game (warrior, dwarf, archer, mage, cleric, rogue, goblins, orc, skeleton, shield guard, ogre, Ash Knight, Ash Lord, necromancer, Ash Priest, refugee) from `src/builders/ashenoath/` (copies of the game's `src/entities/rig`), played with the game's own clips (`data/anims_ashenoath.js`: idle, idleSword, idleStaff, run, slash, slashHeavy, stab, shoot, cast, heal, hit, die).
 - **Props:** the Nightfall Settlement buildings and structures (well, blacksmith, archery range, tent, tree, campfire, fence, wall), static, from `data/props/structures.js` (`src/props.js`). They can be exported as static `.cmf` files.
 - **Ships:** four ships (merchant, fishing boat, large frigate, pirate) from `data/ships/*.glb`, each made of separate parts (`src/ships.js`, `src/shipRig.js`). In the Parts list you can tick a part to show or hide it (for example a barrel or a cannon), select one to move it, rename it, copy it (a second sail is one copy) or remove it. Export keeps the parts shown, merged into one static `.cmf`. Parts are named Part 1, Part 2 and so on, as the .glb gives them: rename them to keep track.
 - Not yet: a general four-legged rig that takes the humanoid clips.

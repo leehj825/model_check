@@ -8,6 +8,7 @@ import { buildAdventurer } from './adventurer.js';
 import { buildSmashTownHero } from './smashtown.js';
 import { buildDeepwardHero } from './deepward.js';
 import { buildLeader } from './nightfall.js';
+import { buildAshenOath, ASHENOATH_IDS } from './ashenoath/index.js';
 import { deformRig } from './deform.js';
 import { addHandPieces, DEFAULT_HAND } from './hands.js';
 
@@ -38,6 +39,9 @@ BUILDERS.adventurer = { build: () => buildAdventurer(), skin: 0xe6a97c, hand: { 
 
 // The hero of the game Smash Town (sized with the custom mesh's sliders, like the other game figures; its hands are part of the forearm boxes, so no extra hand pieces)
 BUILDERS.smashtown = { build: () => buildSmashTownHero(), deform: true, skin: 0xe0ac69, hand: { w: 0.001, l: 0.001, dy: 0 } };
+
+// The characters of Ashen Oath: one builder each (ashenoath_<id>)
+for (const id of ASHENOATH_IDS) BUILDERS['ashenoath_' + id] = { build: () => buildAshenOath(id), skin: 0xf0c29a, hand: { w: 0.001, l: 0.001, dy: 0 } };
 
 // factors: for a figure with the stranger's own sliders, its factors; for a deformable figure, the custom mesh's edits
 export function buildBuilt(name, factors = {}) {

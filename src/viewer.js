@@ -50,13 +50,14 @@ import weaponHammer from '../data/characters/weapon_hammer.js';
 import weaponAxe from '../data/characters/weapon_axe.js';
 import anims from '../data/anims.js';
 import animsDeepward from '../data/anims_deepward.js';
+import animsAshenOath from '../data/anims_ashenoath.js';
 import animsGuns from '../data/anims_guns.js';
 
 const THREE = globalThis.THREE;
 const $ = id => document.getElementById(id);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 // The clip sets: the Nexus clips, and the Deepward hero's own (its sword is in the other hand)
-const CLIP_SETS = { nexus: { ...anims, ...animsGuns }, deepward: animsDeepward };   // the gun clips (pistol*, rifle*, pro*) join the Nexus set
+const CLIP_SETS = { nexus: { ...anims, ...animsGuns }, deepward: animsDeepward, ashenoath: animsAshenOath };   // the gun clips (pistol*, rifle*, pro*) join the Nexus set
 const COMPILED = {};
 let CLIPS = null, CLIP_NAMES = [];
 function useClips(name) {
